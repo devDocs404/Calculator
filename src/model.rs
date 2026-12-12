@@ -106,6 +106,7 @@ pub struct Notebook {
     pub programmer_signed: bool,
     /// The workspace, keypad, converter units and formula open at the last exit.
     pub workspace: String,
+    pub notes: crate::notes::Pages,
     pub scientific: bool,
     pub converter: Option<[usize; 3]>,
     pub formula_selected: Option<String>,
@@ -368,5 +369,44 @@ impl Notebook {
                 )
             })
             .collect()
+    }
+    /// The history as CSV, which is what **Export CSV** saves: a header row and
+    /// one record per entry with canonical numbers, so a spreadsheet gets a
+    /// column per value instead of one text column. `≈` and `[DEG]` become the
+    /// `approximate` and `angle` columns a spreadsheet can filter on.
+    pub fn export_csv(&self) -> String {
+        let mut text = String::from("expression,result,approximate,angle\r\n");
+        for entry in &self.entries {
+            let angle = if entry.angle == Angle::Degrees {
+                "DEG"
+            } else {
+                "RAD"
+            };
+            let row = [
+                entry.expression.as_str(),
+                entry.result.as_str(),
+                if entry.approximate { "1" } else { "0" },
+                angle,
+            ];
+            text.push_str(
+                &row.iter()
+                    .map(|field| csv_field(field))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
+            text.push_str("\r\n");
+        }
+        text
+    }
+}
+
+/// One CSV field, quoted and escaped only when it holds a delimiter, a quote or
+/// a line break (RFC 4180). Expressions are stored as the user typed them, so a
+/// comma or a quote can arrive through an imported backup.
+fn csv_field(field: &str) -> String {
+    if field.contains(['"', ',', '\r', '\n']) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_owned()
     }
 }

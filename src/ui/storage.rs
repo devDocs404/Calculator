@@ -62,8 +62,16 @@ mod tests {
         assert_eq!(notebook.answer, "42");
         assert_eq!(notebook.language, rustcalc::i18n::Language::Turkish);
         notebook.calculate("ans + 1").unwrap();
+        *notebook.notes.current() = "Budget\n500 usd to try\n".into();
+        notebook.notes.add();
+        *notebook.notes.current() = "İkinci sayfa".into();
         storage.save(&notebook).unwrap();
         let (saved, notebook) = Storage::load(path).unwrap();
+        assert_eq!(notebook.notes.active, 1);
+        assert_eq!(
+            notebook.notes.texts,
+            ["Budget\n500 usd to try\n", "İkinci sayfa"]
+        );
         assert_eq!(notebook.answer, "43");
         assert_eq!(notebook.entries[0].result, "43");
         assert_eq!(saved.values["window"], "old window");

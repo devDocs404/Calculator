@@ -22,6 +22,7 @@ $shots = [ordered]@{
     'programmer-tr.png'         = @('--lang', 'tr', '--programmer')
     'graph-en-light.png'        = @('--lang', 'en', '--graph', '--light')
     'formulas-en-dark.png'      = @('--lang', 'en', '--formulas')
+    'notes-en-dark.png'         = @('--lang', 'en', '--notes')
     'settings-tr-dark.png'      = @('--lang', 'tr', '--settings')
 }
 foreach ($name in $shots.Keys) {

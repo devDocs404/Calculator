@@ -254,6 +254,33 @@ kullanılamaz. **Dışa aktar…** formüllerinizi bir dosyaya kaydeder, **İçe
 başka birinin paylaştığı formülleri ekler. Ayrıntılar:
 [formül rehberi](FORMULAS.md) (İngilizce).
 
+## Hesap notları
+
+Ctrl+6 (macOS’ta Cmd+6) veya `rustcalc --notes` ile açın. Enter ile yeni
+satıra geçin, ↑ ve ↓ ile satırlar arasında gezinin. Metin ve hesaplamaları
+birlikte yazabilirsiniz. `#` veya `//` ile satırın kalanını yorum yapın.
+
+```text
+Seyahat bütçesi
+500 usd to try
+gece = 4
+otel = gece * 85
+otel + 10%  # hizmet
+36 km/h to m/s
+```
+
+Sonuçlar sağda görünür ve düzenlemelerle yenilenir. `ans` önce hesap
+makinesinin sonucunu, sonra son başarılı satırın sonucunu kullanır. Sayfadaki
+atamalar hesap makinesinin değişkenlerini veya geçmişini değiştirmez.
+**+ Yeni sayfa** ile sayfa ekleyin, oklarla geçiş yapın. Sayfalar yerel kaydedilir.
+RustCalc açıkken her sayfanın imleç konumu, kaydırma konumu ve geri alma
+geçmişi ayrı ayrı korunur.
+
+`to` ile birim simgelerini veya üç harfli para birimi kodlarını kullanın.
+Döviz sonuçları yaklaşık değerlerdir. Altta çevrimdışı kullanılan Frankfurter
+kurlarının tarihi görünür. **Kurları güncelle** notları ve tutarları göndermeden
+tüm tabloyu indirir. Bağlantı kurulamazsa son kurlar korunur.
+
 ## Birim dönüştürücü
 
 Bir kategori seçin (uzunluk, kütle, sıcaklık, alan, hacim, hız, zaman, veri,
@@ -328,7 +355,7 @@ bir fonksiyonun nedeni grafiğin altında yazar.
     Delete kısayolu kaldırır. Başka bir komutun kullandığı tuşlar yenisine
     taşınır (öteki kısayolsuz kalır), **Kısayolları sıfırla** aşağıdaki
     varsayılanları geri getirir. Yardım (F1) geçerli kısayolları listeler.
-- Ctrl+1 ile Ctrl+5 beş çalışma alanı arasında geçiş yapar. RustCalc en son
+- Ctrl+1 ile Ctrl+6 altı çalışma alanı arasında geçiş yapar. RustCalc en son
   kullandığınız çalışma alanını, tuş takımını, dönüştürücü birimlerini ve
   formülü yeniden açar.
 - **Hakkında ve güncellemeler** sürümü gösterir, güncelleme denetler ve otomatik

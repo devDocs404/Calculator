@@ -14,15 +14,17 @@ pub(super) enum Page {
     Programmer,
     Graph,
     Formulas,
+    Notes,
 }
 
 impl Page {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Calculator,
         Self::Converter,
         Self::Programmer,
         Self::Graph,
         Self::Formulas,
+        Self::Notes,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -31,6 +33,7 @@ impl Page {
             Self::Programmer => "programmer",
             Self::Graph => "graph",
             Self::Formulas => "formulas",
+            Self::Notes => "notes",
         }
     }
     fn title(self) -> &'static str {
@@ -40,6 +43,7 @@ impl Page {
             Self::Programmer => "Programmer",
             Self::Graph => "Plot a graph",
             Self::Formulas => "Formulas",
+            Self::Notes => "Math notes",
         }
     }
     fn icon(self) -> &'static str {
@@ -49,6 +53,7 @@ impl Page {
             Self::Programmer => "binary",
             Self::Graph => "graph",
             Self::Formulas => "formulas",
+            Self::Notes => "notes",
         }
     }
 }
@@ -77,6 +82,7 @@ pub(super) enum Field {
 
 pub(super) struct Calc {
     pub notebook: Notebook,
+    pub notes: super::notes::Editor,
     storage: Option<Storage>,
     pub page: Page,
     pub panel: Panel,
@@ -282,6 +288,7 @@ impl Calc {
             }),
             formula_search: Self::input(Field::FormulaSearch, "", "Search formulas", window, cx),
             focus: cx.focus_handle(),
+            notes: super::notes::Editor::new(&mut notebook, has("--demo"), window, cx),
             storage,
             notebook,
             page,
@@ -627,6 +634,7 @@ impl Calc {
         let state = match (self.panel, self.page) {
             (Panel::Workspace, Page::Calculator) => Some(&self.expression),
             (Panel::Workspace, Page::Converter) => Some(&self.convert),
+            (Panel::Workspace, Page::Notes) => Some(&self.notes.input),
             (Panel::Workspace, Page::Programmer) => Some(&self.integer),
             (Panel::History, _) => Some(&self.search),
             _ => None,
@@ -714,6 +722,7 @@ impl Render for Calc {
                 Page::Programmer => self.programmer(cx),
                 Page::Graph => self.graph(cx),
                 Page::Formulas => self.formulas(cx),
+                Page::Notes => self.math_notes(cx),
             },
             Panel::History => self.history(cx).into_any_element(),
             Panel::Settings => self.settings(cx).into_any_element(),
@@ -787,139 +796,4 @@ impl Render for Calc {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Calc, Page, Root, minimum_window_size};
-    use gpui::{
-        AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size,
-    };
-
-    fn demo(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<Calc>) {
-        cx.update(gpui_component::init);
-        let mut entity = None;
-        let window = cx.add_window(|window, cx| {
-            let view = cx.new(|cx| Calc::new(&["--demo".into()], window, cx));
-            entity = Some(view.clone());
-            Root::new(view, window, cx)
-        });
-        cx.run_until_parked();
-        (window, entity.unwrap())
-    }
-
-    #[gpui::test]
-    fn all_calculator_keys_fit_the_minimum_window(cx: &mut TestAppContext) {
-        let (window, view) = demo(cx);
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        for viewport in [
-            size(px(1200.), px(1000.)),
-            minimum_window_size(),
-            size(px(1200.), px(810.)),
-        ] {
-            for scientific in [false, true] {
-                visual.simulate_resize(viewport);
-                view.update(&mut visual, |app, cx| {
-                    app.notebook.scientific = scientific;
-                    app.notebook.language = rustcalc::i18n::Language::English;
-                    cx.notify();
-                });
-                visual.run_until_parked();
-                visual.update(|window, cx| {
-                    window.draw(cx).clear();
-                });
-                let keys = "clear ( ) backspace / 7 8 9 % * 4 5 6 ^2 - 1 2 3 sqrt( + negate 0 . ans equals";
-                let scientific_keys =
-                    "sin( cos( tan( ln( log( asin( acos( atan( exp( abs( pi e ^ ! reciprocal";
-                for key in keys
-                    .split_whitespace()
-                    .chain(scientific_keys.split_whitespace().filter(|_| scientific))
-                {
-                    let bounds = visual.debug_bounds(key).unwrap_or_else(|| {
-                        panic!("{key} is missing at {viewport:?}, scientific={scientific}")
-                    });
-                    assert!(
-                        bounds.left() >= px(0.)
-                            && bounds.top() >= px(0.)
-                            && bounds.right() <= viewport.width
-                            && bounds.bottom() <= viewport.height,
-                        "{key} is clipped: {bounds:?}, viewport={viewport:?}, scientific={scientific}"
-                    );
-                    assert!(bounds.size.width >= px(32.) && bounds.size.height >= px(32.));
-                }
-            }
-        }
-    }
-
-    #[gpui::test]
-    fn keyboard_calculates_and_continues_after_a_committed_result(cx: &mut TestAppContext) {
-        let (window, view) = demo(cx);
-        cx.simulate_keystrokes(window.into(), "4 2 enter");
-        view.read_with(cx, |app, cx| {
-            assert_eq!(app.expression.read(cx).value().as_ref(), "42");
-            assert_eq!(app.notebook.answer, "42");
-            assert_eq!(app.notebook.entries.last().unwrap().expression, "42");
-        });
-        cx.simulate_keystrokes(window.into(), "+ 8 enter");
-        view.read_with(cx, |app, _| {
-            assert_eq!(app.notebook.answer, "50");
-            assert_eq!(app.notebook.entries.last().unwrap().expression, "ans+8");
-        });
-    }
-
-    #[gpui::test]
-    fn history_search_does_not_commit_a_calculation(cx: &mut TestAppContext) {
-        let (window, view) = demo(cx);
-        window
-            .update(cx, |_, window, cx| {
-                view.update(cx, |app, cx| {
-                    app.search.update(cx, |input, cx| input.focus(window, cx));
-                })
-            })
-            .unwrap();
-        cx.run_until_parked();
-        cx.simulate_keystrokes(window.into(), "1 2 enter");
-        view.read_with(cx, |app, cx| {
-            assert_eq!(app.search.read(cx).value().as_ref(), "12");
-            assert_eq!(app.notebook.entries.len(), 4);
-            assert_eq!(app.notebook.answer, "5040");
-        });
-        cx.simulate_keystrokes(window.into(), "escape");
-        view.read_with(cx, |app, cx| {
-            assert!(app.search.read(cx).value().is_empty())
-        });
-    }
-
-    #[gpui::test]
-    fn equals_after_a_comparison_operator_remains_part_of_the_expression(cx: &mut TestAppContext) {
-        let (window, view) = demo(cx);
-        cx.simulate_keystrokes(window.into(), "3 < = 4 enter");
-        view.read_with(cx, |app, cx| {
-            assert_eq!(app.expression.read(cx).value().as_ref(), "3<=4");
-            assert_eq!(app.notebook.answer, "1");
-        });
-    }
-
-    #[gpui::test]
-    fn shortcut_navigation_keeps_the_saved_notebook_and_returns_to_the_calculator(
-        cx: &mut TestAppContext,
-    ) {
-        let (window, view) = demo(cx);
-        for (key, page) in [
-            ("2", Page::Converter),
-            ("3", Page::Programmer),
-            ("4", Page::Graph),
-            ("5", Page::Formulas),
-            ("1", Page::Calculator),
-        ] {
-            let modifier = if cfg!(target_os = "macos") {
-                "cmd"
-            } else {
-                "ctrl"
-            };
-            cx.simulate_keystrokes(window.into(), &format!("{modifier}-{key}"));
-            view.read_with(cx, |app, _| {
-                assert_eq!(app.page, page);
-                assert_eq!(app.notebook.workspace, page.key());
-                assert_eq!(app.notebook.answer, "5040");
-            });
-        }
-    }
-}
+mod tests;

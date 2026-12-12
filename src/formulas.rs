@@ -326,10 +326,18 @@ pub fn format(
     };
     Ok(match format {
         Format::Number => {
-            let n = value
-                .number
-                .round_dp_with_strategy(10, RoundingStrategy::MidpointNearestEven);
-            let text = shown(n, style.decimals);
+            // The place being shown is the only rounding. Rounding to ten
+            // decimals first and to the number chosen in Settings afterwards is
+            // two roundings: `0.44999999995` becomes `0.45` and then `0.5` at
+            // one decimal, although a single rounding keeps it at `0.4`.
+            // With every digit shown, ten decimals is itself the display place.
+            let number = match style.decimals {
+                Some(_) => value.number,
+                None => value
+                    .number
+                    .round_dp_with_strategy(10, RoundingStrategy::MidpointNearestEven),
+            };
+            let text = shown(number, style.decimals);
             if value.approximate {
                 format!("≈ {text}")
             } else {

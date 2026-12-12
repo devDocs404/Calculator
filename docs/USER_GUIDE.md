@@ -227,6 +227,33 @@ prices, electricity cost and body mass index.
 The [formula guide](FORMULAS.md) walks through an example and lists everything
 an expression can use.
 
+## Math notes
+
+Open **Math notes** with Ctrl+6 (Cmd+6 on macOS) or `rustcalc --notes`.
+Press Enter for a new line. Move with ↑ and ↓ or paste several lines at once.
+Plain text can sit between calculations. Use `#` or `//` to mark a comment
+explicitly, including after an expression. For example:
+
+```text
+Trip budget
+500 usd to try
+nights = 4
+hotel = nights * 85
+hotel + 10%  # service
+36 km/h to m/s
+```
+
+Edit any line to recalculate the page. `ans` starts from the calculator answer
+and then follows the last successful line. Assignments are local to the page;
+they do not change calculator variables or history. Use **+ New page** and
+the page arrows to switch between locally saved pages. While RustCalc is open,
+each page keeps its own cursor position, scroll position and undo history.
+
+Use unit symbols or three-letter currency codes with `to`. Currency results
+are estimates. The date at the bottom identifies the bundled or last saved
+Frankfurter rates. **Refresh rates** downloads the full table without sharing
+notes or amounts. Failed refreshes leave the previous rates in place.
+
 ## Unit converter
 
 Choose a category (length, mass, temperature, area, volume, speed, time, data,
@@ -296,7 +323,7 @@ cannot be drawn shows the reason under the plot.
     removes the shortcut. Keys already used by another command move to the new
     one (the other is left without a shortcut), and **Reset shortcuts** brings
     back the defaults below. Help (F1) lists the shortcuts in effect.
-- Ctrl+1 to Ctrl+5 switch between the five workspaces. RustCalc reopens the
+- Ctrl+1 to Ctrl+6 switch between the six workspaces. RustCalc reopens the
   workspace, keypad, converter units and formula you used last.
 - **Updates** opens the version and update settings. Choose **Off** (default),
   **Notify me** or **Install automatically**. The app asks once on first launch.

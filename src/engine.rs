@@ -487,7 +487,18 @@ impl Parser {
                         Node::Call(name, args)
                     }
                     // Any other name is a variable; `name(…)` multiplies implicitly.
-                    None => Node::Name(name),
+                    None => {
+                        // `(a; b)` is an argument list and never a value, so a
+                        // name in front of it is a call to a function RustCalc
+                        // does not have. Name it: the parentheses are balanced,
+                        // so letting the bracket be parsed as a value would end
+                        // in "Missing closing parenthesis" and send the user to
+                        // fix something that is not wrong.
+                        if self.peek() == &Token::Left && self.group_holds_arguments() {
+                            return Err(CalcError::new(format!("Unknown function: {name}")));
+                        }
+                        Node::Name(name)
+                    }
                 },
             },
             _ => return Err(CalcError::new("Expected a number, constant or function")),
@@ -553,6 +564,29 @@ impl Parser {
             }
         }
     }
+    /// Whether the bracket at the cursor holds a `;` on its own level, which
+    /// only a function's argument list may do. Read without consuming, so an
+    /// ordinary `(value)` multiplier and a genuinely unclosed bracket keep
+    /// their existing behaviour.
+    fn group_holds_arguments(&self) -> bool {
+        let mut depth = 0usize;
+        for token in &self.tokens[self.at..] {
+            match token {
+                Token::Left => depth += 1,
+                Token::Right => {
+                    if depth <= 1 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                Token::Separator if depth == 1 => return true,
+                Token::End => break,
+                _ => {}
+            }
+        }
+        false
+    }
+
     fn close(&mut self) -> Result<(), CalcError> {
         if self.take() == Token::Right {
             Ok(())
@@ -1075,8 +1109,35 @@ fn percent_rate(node: &Node) -> Option<(Node, bool)> {
 }
 
 /// Whether `quotient` is exactly `a / b`, not a rounded 28-digit expansion.
+/// The multiply-back alone is not enough: `1/1.5` stores `0.66…67`, and that
+/// times `1.5` rounds straight back to `1`, certifying a division that never
+/// ends. Both tests must hold—the expansion has to end at all, and end within
+/// the places that are stored.
 fn divides(a: Decimal, b: Decimal, quotient: Decimal) -> bool {
-    quotient.checked_mul(b) == Some(a)
+    terminates(a, b) && quotient.checked_mul(b) == Some(a)
+}
+
+/// Whether `a / b` has a finite decimal expansion the stored scale can hold.
+/// A fraction ends exactly when its reduced denominator is left with only
+/// factors of 2 and 5, needing `max(twos, fives)` decimals plus whatever the
+/// operand scales add.
+fn terminates(a: Decimal, b: Decimal) -> bool {
+    let (ma, mb) = (a.mantissa(), b.mantissa());
+    if mb == 0 {
+        return false;
+    }
+    let mut denominator = (mb / gcd(ma, mb)).abs();
+    let (mut twos, mut fives) = (0i32, 0i32);
+    while denominator % 2 == 0 {
+        denominator /= 2;
+        twos += 1;
+    }
+    while denominator % 5 == 0 {
+        denominator /= 5;
+        fives += 1;
+    }
+    denominator == 1
+        && twos.max(fives) + a.scale() as i32 - b.scale() as i32 <= Decimal::MAX_SCALE as i32
 }
 
 /// Whether a value rounded from an approximate one to `places` decimals uses
@@ -1153,10 +1214,14 @@ fn power(a: Value, b: Value) -> Result<Value, CalcError> {
             return Err(CalcError::new("This power is undefined"));
         }
         let mut n = exponent.unsigned_abs();
-        let mut base = if exponent < 0 {
-            checked(Decimal::ONE.checked_div(a.number))?
+        // A negative exponent divides once up front. When that division never
+        // ends (`3^-1` is `1/3`), the stored 28 digits are all we can vouch
+        // for, so the marker carries the same way the `/` operator sets it.
+        let (mut base, reciprocal_exact) = if exponent < 0 {
+            let reciprocal = checked(Decimal::ONE.checked_div(a.number))?;
+            (reciprocal, divides(Decimal::ONE, a.number, reciprocal))
         } else {
-            a.number
+            (a.number, true)
         };
         let mut result = Decimal::ONE;
         while n > 0 {
@@ -1175,7 +1240,7 @@ fn power(a: Value, b: Value) -> Result<Value, CalcError> {
         }
         Ok(Value {
             number: result,
-            approximate: a.approximate || b.approximate,
+            approximate: a.approximate || b.approximate || !reciprocal_exact,
         })
     } else {
         Value::float(
@@ -1214,7 +1279,11 @@ pub fn fraction(value: Value, max_denominator: i64) -> Option<(i64, i64)> {
         let matches = if value.approximate {
             significant(candidate, 15) == target
         } else {
-            candidate == target
+            // The convergent's division is rounded to the stored places, so
+            // `1/3` compares equal to the 28 threes a user typed. Only a
+            // fraction that ends can stand for an exact value (CHANGELOG:
+            // "exact for exact results and within 15 digits for approximate").
+            terminates(h1, k1) && candidate == target
         };
         if matches {
             let (n, d) = (h1.to_i64()?, k1.to_i64()?);

@@ -63,6 +63,14 @@ impl Viewport {
             };
         }
     }
+    /// The view a press on the plot asks for, or `None` when the press only
+    /// drags. docs/USER_GUIDE.md promises “double-click to reset” (Turkish
+    /// “sıfırlamak için çift tıklayın”), so the second press of a double click
+    /// restores the default ±10 view — the one **Reset** and Home select too.
+    /// The first press, and any press on another button, only starts a drag.
+    pub fn reset_by_press(click_count: usize) -> Option<Self> {
+        (click_count >= 2).then(Self::default)
+    }
 }
 
 /// A 1-2-5 step giving roughly `target` intervals across `width`.
@@ -204,13 +212,36 @@ pub fn roots(f: impl Fn(f64) -> Option<f64>, (x0, x1): (f64, f64), samples: usiz
     }
     let mut found: Vec<f64> = Vec::new();
     let mut previous: Option<(f64, f64)> = None;
+    // A sample that lands exactly on zero is only a root when the curve crosses
+    // there, and that is known one sample later: `x^2` touches zero and stays
+    // unlisted, `x^3` crosses it and is reported. The waiting x keeps the last
+    // non-zero value in front of it to compare the value behind it against.
+    let mut touching: Option<(f64, f64)> = None;
     for i in 0..=samples {
         let x = x0 + width * i as f64 / samples as f64;
         let current = f(x).filter(|y| y.is_finite()).map(|y| (x, y));
-        let root = match (previous, current) {
-            (_, Some((x, 0.0))) => Some(x),
-            (Some(a), Some(b)) if a.1 != 0.0 && a.1.signum() != b.1.signum() => bisect(&f, a, b),
-            _ => None,
+        let root = match current {
+            Some((x, 0.0)) => {
+                let before = previous
+                    .filter(|a| a.1 != 0.0)
+                    .map(|a| a.1)
+                    .or_else(|| touching.map(|(_, value)| value));
+                touching = Some((x, before.unwrap_or(0.0)));
+                None
+            }
+            Some(b) => match touching.take() {
+                Some((zero, before)) if before != 0.0 && before.signum() != b.1.signum() => {
+                    Some(zero)
+                }
+                _ => previous
+                    .filter(|a| a.1 != 0.0 && a.1.signum() != b.1.signum())
+                    .and_then(|a| bisect(&f, a, b)),
+            },
+            // An undefined point leaves no second side to judge a touch by.
+            None => {
+                touching = None;
+                None
+            }
         };
         if let Some(mut root) = root {
             if root.abs() < width * 1e-12 {
@@ -404,6 +435,60 @@ mod tests {
         assert!(roots(Some, (1.0, 1.0), 100).is_empty());
         // Exact zero at a sample point is reported once.
         assert_eq!(roots(Some, (-1.0, 1.0), 10), vec![0.0]);
+    }
+
+    #[test]
+    fn touching_zero_stays_unlisted_while_crossing_it_is_reported() {
+        // The graph workspace asks for the default view, where a sample lands on
+        // x = 0 exactly: docs/USER_GUIDE.md promises that a touch is not listed.
+        assert!(
+            roots(|x: f64| Some(x * x), (-10.0, 10.0), 400).is_empty(),
+            "x^2 touches zero at 0, it does not cross"
+        );
+        assert!(roots(|x: f64| Some(x * x), (-1.0, 1.0), 10).is_empty());
+        assert!(
+            roots(|x: f64| Some((x - 0.5) * (x - 0.5)), (-1.0, 1.0), 20).is_empty(),
+            "a touch away from the centre is unlisted too"
+        );
+        assert!(
+            roots(|x: f64| Some(x.abs()), (-1.0, 1.0), 10).is_empty(),
+            "|x| comes back on the same side"
+        );
+        // Crossing at that same exact sample still counts as a root.
+        assert_eq!(roots(|x: f64| Some(x * x * x), (-1.0, 1.0), 10), vec![0.0]);
+        assert_eq!(
+            roots(|x: f64| Some(x * (x - 0.5)), (0.0, 1.0), 10),
+            vec![0.5],
+            "a zero at the edge of the view has no other side to compare"
+        );
+        // A crossing found between samples is unaffected by the waiting point.
+        assert_eq!(
+            roots(|x: f64| Some(x * x - 2.0), (-10.0, 10.0), 97).len(),
+            2
+        );
+    }
+
+    /// Contract: docs/USER_GUIDE.md “Drag to move; scroll or pinch to zoom
+    /// around the pointer; **double-click to reset**” and the Turkish guide
+    /// “sıfırlamak için çift tıklayın”. `dfbd02f~1:src/ui.rs` reset the view on
+    /// `response.double_clicked()`; the GPUI handler reads no click count.
+    #[test]
+    fn a_double_click_resets_the_view_and_a_single_press_does_not() {
+        assert_eq!(
+            Viewport::reset_by_press(1),
+            None,
+            "SETUP BROKEN: the first press only starts a drag"
+        );
+        assert_eq!(
+            Viewport::reset_by_press(2),
+            Some(Viewport::default()),
+            "the second press of a double click restores ±10"
+        );
+        assert_eq!(
+            Viewport::reset_by_press(3),
+            Some(Viewport::default()),
+            "a third click resets too, instead of leaving the view stuck"
+        );
     }
 
     #[test]

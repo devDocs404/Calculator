@@ -3,6 +3,27 @@
 Versions follow semantic versioning. During 0.x, product and library interfaces
 may evolve before the first stable contract.
 
+## 0.10.0 — Math notes
+
+### Added
+
+- Write comments, expressions and conversions together in **Math notes**
+  (Ctrl+6, Cmd+6 on macOS, or `rustcalc --notes`). Results update on the right.
+- Create multiple locally saved pages. Each page keeps its own cursor, scroll
+  position and undo history while the app is open. Named values and `ans`
+  can feed later lines without changing calculator history.
+- Convert currencies with expressions such as `500 usd to try`. The dated
+  Frankfurter table works offline. **Refresh rates** downloads the whole table
+  on request, never sends notes or amounts, and keeps the previous rates on failure.
+- Export calculator history as CSV and see when each entry was calculated.
+
+### Fixed
+
+- Corrected approximation markers for repeating quotients, averages and negative
+  powers. Exact results no longer display a fraction that only approximates them.
+- Fixed double rounding in formatted formula results and improved diagnostics
+  for unknown functions.
+
 ## 0.9.2 — Keep the full keypad visible
 
 - Raised the minimum window client size to 720 × 720 logical pixels.

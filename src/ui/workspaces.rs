@@ -3,10 +3,20 @@ use gpui::{prelude::*, *};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use rustcalc::{
     engine::{Angle, Expression},
+    model::Notebook,
     plot,
     programmer::{self, Op},
     units,
 };
+
+/// A converted amount as the converter shows it: like a calculator result, a
+/// fraction keeps only the 15 significant digits it can vouch for, while
+/// **Copy** still hands over every stored digit (docs/USER_GUIDE.md “Values
+/// show 15 significant digits”). A conversion that ends keeps every digit it
+/// has, since those digits are all there is.
+fn conversion_text(notebook: &Notebook, value: Decimal) -> String {
+    notebook.show_value(&value.normalize().to_string(), true)
+}
 
 impl Calc {
     pub fn converter(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -76,7 +86,7 @@ impl Calc {
                                     .text_size(rems(2.4))
                                     .child(format!(
                                         "{} {}",
-                                        self.notebook.show(&value.normalize().to_string()),
+                                        conversion_text(&self.notebook, value),
                                         units[to].symbol
                                     )),
                             )
@@ -95,7 +105,7 @@ impl Calc {
                             let text = format!(
                                 "{}  ·  {} {}",
                                 self.tr(unit.name),
-                                self.notebook.show(&converted.normalize().to_string()),
+                                conversion_text(&self.notebook, converted),
                                 unit.symbol
                             );
                             Some(
@@ -507,8 +517,15 @@ impl Calc {
                     .id("plot")
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|app, event: &MouseDownEvent, window, _| {
-                            app.graph_drag = Some(event.position);
+                        cx.listener(|app, event: &MouseDownEvent, window, cx| {
+                            match plot::Viewport::reset_by_press(event.click_count) {
+                                Some(view) => {
+                                    app.view = view;
+                                    app.graph_drag = None;
+                                    cx.notify();
+                                }
+                                None => app.graph_drag = Some(event.position),
+                            }
                             window.focus(&app.focus);
                         }),
                     )
@@ -705,5 +722,73 @@ fn paint_graph(
         {
             label(plot::tick_label(y, y_step), at + point(px(5.), px(-16.)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::conversion_text;
+    use rust_decimal::Decimal;
+    use rustcalc::{i18n::Language, model::Notebook, units};
+    use std::str::FromStr;
+
+    fn convert(amount: &str, category: usize, from: usize, to: usize) -> Decimal {
+        units::convert(Decimal::from_str(amount).unwrap(), category, from, to)
+            .unwrap_or_else(|error| panic!("{amount} {category} {from} {to}: {error}"))
+    }
+
+    #[test]
+    fn a_converted_fraction_shows_the_digits_a_result_shows() {
+        let notebook = Notebook::default();
+        // 1 km in miles: the guide and the changelog both give this example with
+        // 15 significant digits, because only those are trustworthy.
+        let kilometres_in_miles = convert("1", 0, 1, 4);
+        assert_eq!(
+            conversion_text(&notebook, kilometres_in_miles),
+            "0.621371192237334",
+            "a converted fraction shows 15 significant digits"
+        );
+        // Showing fewer digits loses nothing: Copy still carries every one,
+        // including the last place the screen rounds away.
+        let full = kilometres_in_miles.normalize().to_string();
+        let copied = notebook.copy_text(&full);
+        assert_eq!(copied, full, "Copy result keeps every stored digit");
+        assert!(
+            full.len() > "0.621371192237334".len(),
+            "the stored value really has more digits than the shown one: {full}"
+        );
+        // Conversions that end are shown as they are: never padded, never cut
+        // (the default style groups the whole part with a no-break space).
+        assert_eq!(
+            conversion_text(&notebook, convert("1", 0, 4, 0)),
+            "1\u{A0}609.344",
+            "1 mile in metres"
+        );
+        assert_eq!(
+            conversion_text(&notebook, convert("3", 6, 3, 0)),
+            "10\u{A0}800",
+            "3 hours in seconds"
+        );
+        assert_eq!(
+            conversion_text(&notebook, convert("1", 7, 2, 5)),
+            "0.95367431640625",
+            "1 MB in MiB"
+        );
+    }
+
+    #[test]
+    fn the_shown_value_follows_the_decimal_mark_and_grouping() {
+        let mut notebook = Notebook::default();
+        notebook.language = Language::Turkish;
+        assert_eq!(
+            conversion_text(&notebook, convert("1234567", 0, 0, 1)),
+            "1\u{A0}234,567",
+            "1234567 m in km"
+        );
+        assert_eq!(
+            conversion_text(&notebook, convert("1", 0, 1, 4)),
+            "0,621371192237334",
+            "the mark applies to the shown digits"
+        );
     }
 }

@@ -34,6 +34,9 @@ pub(super) fn icon_bytes(path: &str) -> Option<&'static [u8]> {
         "formulas" => outline!(
             r#"<path d="M16 4h-3c-2 0-3 2-3.5 5L8 17c-.3 2-1 3-3 3H3m4-10h7m0 5 5 5m0-5-5 5"/>"#
         ),
+        "notes" => outline!(
+            r#"<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h3m4 0h1"/>"#
+        ),
         "updates" => outline!(
             r#"<path d="M20 10a8 8 0 0 0-14-4l-2 2m0-5v5h5m-5 6a8 8 0 0 0 14 4l2-2m0 5v-5h-5"/>"#
         ),

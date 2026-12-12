@@ -10,6 +10,21 @@ use rustcalc::{
     history, i18n, model,
 };
 
+/// The fraction line shown under the result: `"= 1/8"`, or `"= 5/3 = 1 2/3"`
+/// when the fraction has a whole part (docs/USER_GUIDE.md, the Turkish guide
+/// and CHANGELOG.md all state the mixed reading). The remainder is written
+/// positive so `-5/2` reads `-2 1/2`.
+fn fraction_text(value: Value) -> Option<String> {
+    let (numerator, denominator) = engine::fraction(value, 1000)?;
+    let whole = numerator / denominator;
+    let rest = (numerator % denominator).abs();
+    Some(if whole == 0 {
+        format!("= {numerator}/{denominator}")
+    } else {
+        format!("= {numerator}/{denominator} = {whole} {rest}/{denominator}")
+    })
+}
+
 impl Calc {
     pub fn preview(&self, cx: &App) -> Result<Value, engine::CalcError> {
         let input = self.expression.read(cx).value();
@@ -151,12 +166,7 @@ impl Calc {
             12..=22 => 2.35,
             _ => 1.55,
         };
-        let fraction = preview
-            .as_ref()
-            .ok()
-            .and_then(|value| engine::fraction(*value, 1000))
-            .filter(|(_, denominator)| *denominator != 1)
-            .map(|(n, d)| format!("= {n}/{d}"));
+        let fraction = preview.as_ref().ok().copied().and_then(fraction_text);
         let error = preview.err().map(|error| self.tr(error.message));
         let decimal = if self.notebook.numbers.comma(self.notebook.language) {
             ","
@@ -412,6 +422,7 @@ impl Calc {
         let p = self.palette;
         let query = i18n::fold(&self.search.read(cx).value());
         let offset = dates::local_offset_seconds();
+        let today = dates::today();
         let mut previous = None;
         let mut entries = Vec::new();
         for (index, entry) in self.notebook.entries.iter().enumerate().rev() {
@@ -425,9 +436,10 @@ impl Calc {
             let day = dates::local_day(entry.timestamp, offset);
             if previous != Some(day) {
                 entries.push(
-                    p.label(dates::format(
+                    p.label(super::history_display::day_heading(
                         day,
-                        self.notebook.language == i18n::Language::Turkish,
+                        today,
+                        self.notebook.language,
                     ))
                     .pt_2()
                     .into_any_element(),
@@ -520,6 +532,11 @@ impl Calc {
                                 .px_1()
                                 .py_1(),
                             ),
+                    )
+                    .child(
+                        p.label(super::history_display::time(entry.timestamp, offset))
+                            .text_xs()
+                            .text_color(p.muted),
                     )
                     .into_any_element(),
             );
@@ -677,7 +694,7 @@ impl Calc {
         let output = match action {
             HistoryFile::Import => Ok(Vec::new()),
             HistoryFile::Backup => history::encode(&self.notebook.entries),
-            HistoryFile::Csv => Ok(self.notebook.export().into_bytes()),
+            HistoryFile::Csv => Ok(self.notebook.export_csv().into_bytes()),
         };
         let title = self.tr(match action {
             HistoryFile::Import => "Import history",
@@ -727,4 +744,67 @@ enum HistoryFile {
     Import,
     Backup,
     Csv,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fraction_text;
+    use rustcalc::engine::{Context, Value, evaluate};
+
+    fn value(expression: &str) -> Value {
+        evaluate(expression, Context::default())
+            .unwrap_or_else(|error| panic!("{expression}: {error}"))
+    }
+
+    /// Contract: docs/USER_GUIDE.md “`0.125` shows `= 1/8`, `1/3` shows `= 1/3`
+    /// and `5/3` shows `= 5/3 = 1 2/3`”, the same promise in the Turkish guide
+    /// and in CHANGELOG.md, and the test that shipped with it before the 0.9.0
+    /// rewrite (`= -5/2 = -2 1/2`).
+    #[test]
+    fn an_improper_fraction_also_shows_its_whole_part() {
+        // Controls: a proper fraction, a non-terminating value and a whole
+        // number already behaved correctly, so a red run is about the whole
+        // part alone and not about the harness.
+        assert_eq!(
+            fraction_text(value("1/8")).as_deref(),
+            Some("= 1/8"),
+            "SETUP BROKEN: a proper fraction needs no whole part"
+        );
+        assert_eq!(
+            fraction_text(value("1/3")).as_deref(),
+            Some("= 1/3"),
+            "SETUP BROKEN: 1/3 shows its fraction"
+        );
+        assert_eq!(
+            fraction_text(value("sqrt(2)")),
+            None,
+            "SETUP BROKEN: sqrt(2) has no small-denominator fraction"
+        );
+        assert_eq!(
+            fraction_text(value("2")),
+            None,
+            "SETUP BROKEN: a whole number shows no fraction"
+        );
+        assert_eq!(
+            fraction_text(value("999/1000")).as_deref(),
+            Some("= 999/1000"),
+            "the largest allowed denominator stays a proper fraction"
+        );
+
+        assert_eq!(
+            fraction_text(value("5/3")).as_deref(),
+            Some("= 5/3 = 1 2/3"),
+            "the documented improper fraction also shows 1 2/3"
+        );
+        assert_eq!(
+            fraction_text(value("7/2")).as_deref(),
+            Some("= 7/2 = 3 1/2"),
+            "3 1/2 under 7/2"
+        );
+        assert_eq!(
+            fraction_text(value("-2.5")).as_deref(),
+            Some("= -5/2 = -2 1/2"),
+            "a negative value keeps the remainder positive"
+        );
+    }
 }

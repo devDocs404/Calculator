@@ -16,12 +16,13 @@ pub(super) enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Page(Page::Calculator),
         Self::Page(Page::Converter),
         Self::Page(Page::Programmer),
         Self::Page(Page::Graph),
         Self::Page(Page::Formulas),
+        Self::Page(Page::Notes),
         Self::ZoomIn,
         Self::ZoomOut,
         Self::ZoomReset,
@@ -51,6 +52,7 @@ impl Command {
             Self::Page(Page::Programmer) => "Programmer workspace",
             Self::Page(Page::Graph) => "Graph workspace",
             Self::Page(Page::Formulas) => "Formulas workspace",
+            Self::Page(Page::Notes) => "Math notes",
             Self::ZoomIn => "Enlarge the text",
             Self::ZoomOut => "Shrink the text",
             Self::ZoomReset => "Reset the text size",
@@ -68,6 +70,7 @@ impl Command {
             Self::Page(Page::Programmer) => "Ctrl+3",
             Self::Page(Page::Graph) => "Ctrl+4",
             Self::Page(Page::Formulas) => "Ctrl+5",
+            Self::Page(Page::Notes) => "Ctrl+6",
             Self::ZoomIn => "Ctrl+Plus",
             Self::ZoomOut => "Ctrl+Minus",
             Self::ZoomReset => "Ctrl+0",

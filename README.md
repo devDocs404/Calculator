@@ -37,6 +37,7 @@ sidebar).
 | **Convert units** | Length, mass, temperature, area, volume, speed, time, data, pressure, energy and power |
 | **Programmer** | 8–64-bit integers in HEX/DEC/OCT/BIN, signed or unsigned, with a clickable bit map |
 | **Plot a graph** | Up to three functions of `x`, with pan, zoom, roots and intersections |
+| **Math notes** | Saved plain-text pages with live calculations, unit and currency conversions |
 | **Formulas** | 21 ready-made calculations (finance, dates, everyday, health) and your own formulas |
 
 Press **F1** for examples and keyboard shortcuts. **Settings** (Ctrl+,) sets
@@ -166,6 +167,14 @@ can use the inputs and earlier results, and choose how each result is shown
 previews results as you type. **Customize a copy** turns a template into your own
 editable formula, and **Export… / Import…** share formulas as files. See the
 [formula guide](docs/FORMULAS.md).
+
+## Math notes
+
+Press **Ctrl+6** (**Cmd+6** on macOS) to type notes and expressions together.
+Try `500 usd to try`, `36 km/h to m/s` or `price = 80` followed by `price + 10%`.
+Results update alongside each line. **+ New page** creates a separate sheet.
+
+![Math notes showing a trip budget, currency conversion and live results](docs/images/notes-en-dark.png)
 
 ## Other workspaces
 
@@ -335,7 +344,7 @@ before it replaces anything. Read the [update design and trust model](docs/UPDAT
 | Ctrl+Shift+C | Copy the result |
 | Ctrl+C / Ctrl+V / Ctrl+Z | Standard text editing |
 | F1 | Help and guide |
-| Ctrl+1 … Ctrl+5 | Switch workspaces |
+| Ctrl+1 … Ctrl+6 | Switch workspaces |
 | Ctrl+, | Settings |
 | Ctrl++ / Ctrl+− / Ctrl+0 | Larger, smaller or default text size |
 
@@ -349,6 +358,7 @@ rustcalc --compact        # Smaller window
 rustcalc --light          # Light appearance
 rustcalc --high-contrast  # High-contrast appearance
 rustcalc --formulas       # Open the Formulas workspace
+rustcalc --notes          # Open Math notes
 rustcalc --help
 ```
 
@@ -357,7 +367,9 @@ rustcalc --help
 Everything works offline. There is no telemetry, account, advertising or
 analytics. GitHub is contacted only for update checks you request or enable, and
 calculations are never sent. State is saved locally every few seconds and on
-exit; the expression you are typing is not saved.
+exit. Calculator drafts are not saved, but Math notes pages are. Currency
+conversions use dated offline rates. **Refresh rates** downloads a reference
+table from [Frankfurter](https://api.frankfurter.dev/v1/latest), not your inputs.
 
 ## Development
 
@@ -388,8 +400,8 @@ pending. Workday
 calculations skip weekends but do not know public holidays. Planned work is in
 [the roadmap](docs/ROADMAP.md).
 
-[windows-x64-setup]: https://github.com/ersinkoc/rustcalc/releases/download/v0.9.2/rustcalc-v0.9.2-windows-x86_64-setup.exe
-[windows-arm64-setup]: https://github.com/ersinkoc/rustcalc/releases/download/v0.9.2/rustcalc-v0.9.2-windows-aarch64-setup.exe
+[windows-x64-setup]: https://github.com/ersinkoc/rustcalc/releases/download/v0.10.0/rustcalc-v0.10.0-windows-x86_64-setup.exe
+[windows-arm64-setup]: https://github.com/ersinkoc/rustcalc/releases/download/v0.10.0/rustcalc-v0.10.0-windows-aarch64-setup.exe
 
 ## License
 

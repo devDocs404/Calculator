@@ -6,8 +6,35 @@ use gpui::{prelude::*, *};
 use gpui_component::input::InputState;
 use rustcalc::{
     formulas::{self, Format, Formula, Kind},
-    i18n,
+    i18n, numfmt,
 };
+
+/// What clicking a result puts on the clipboard. `display` is the row's whole
+/// shown text and `unit` its translated suffix.
+///
+/// docs/FORMULAS.md: “Click a result to copy it. Money, percent and number
+/// results copy as plain numbers”, and CHANGELOG.md “copy as shown (988.86, not
+/// all 28 digits)” — the same digits the row shows, without the decoration. So
+/// the `%` sign (which the engine reads as dividing by 100), the `≈` marker, the
+/// thousands separators and the unit label stay on screen, exactly as
+/// `NumberStyle::copy` already leaves every other copy in the app plain. A date
+/// or weekday row is not a number, so it copies as shown.
+fn copy_text(display: &str, unit: &str, format: Format) -> String {
+    if matches!(format, Format::Date | Format::Weekday) {
+        return display.to_owned();
+    }
+    let number = if unit.is_empty() {
+        display
+    } else {
+        display.strip_suffix(&format!(" {unit}")).unwrap_or(display)
+    };
+    number
+        .trim_start_matches('≈')
+        .trim_start()
+        .trim_end_matches('%')
+        .trim_start_matches('%')
+        .replace(numfmt::GROUP_SEPARATOR, "")
+}
 
 struct DraftInput {
     name: Entity<InputState>,
@@ -286,12 +313,13 @@ impl Calc {
                             });
                             let result = match value {
                                 Ok(value) => {
-                                    let text = if output.unit.is_empty() {
+                                    let unit = self.tr(&output.unit);
+                                    let text = if unit.is_empty() {
                                         value
                                     } else {
-                                        format!("{value} {}", self.tr(&output.unit))
+                                        format!("{value} {unit}")
                                     };
-                                    let copy = text.clone();
+                                    let copy = copy_text(&text, &unit, output.format);
                                     row()
                                         .gap_2()
                                         .child(
@@ -630,5 +658,105 @@ impl Calc {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_text;
+    use rust_decimal::Decimal;
+    use rustcalc::{
+        engine::{self, Value},
+        formulas::{self, Format},
+        i18n::Language,
+        numfmt::NumberStyle,
+    };
+    use std::str::FromStr;
+
+    fn value(expression: &str) -> Value {
+        engine::evaluate(expression, Default::default())
+            .unwrap_or_else(|error| panic!("{expression}: {error}"))
+    }
+
+    /// The row's shown text, built by the production formatter.
+    fn shown(expression: &str, format: Format, language: Language) -> String {
+        formulas::format(value(expression), format, language, NumberStyle::default())
+            .unwrap_or_else(|error| panic!("{expression}: {error}"))
+    }
+
+    /// Contract: docs/FORMULAS.md “Click a result to copy it. Money, percent and
+    /// number results copy as plain numbers”, with CHANGELOG.md “copy as shown
+    /// (988.86, not all 28 digits)”.
+    #[test]
+    fn a_result_copies_a_plain_number() {
+        // Controls that also explain the harm: the percent sign is an operator
+        // and the marker is not a number, so what the row shows today does not
+        // paste back as the value the user just read.
+        assert_eq!(
+            engine::evaluate("12.5%", Default::default())
+                .unwrap_or_else(|error| panic!("12.5%: {error}"))
+                .number,
+            Decimal::from_str("0.125").unwrap(),
+            "SETUP BROKEN: a trailing % divides by 100"
+        );
+        assert!(
+            engine::evaluate("≈ 1.5", Default::default()).is_err(),
+            "SETUP BROKEN: the marker is not a number"
+        );
+
+        let percent = shown("12.5", Format::Percent, Language::English);
+        assert_eq!(
+            percent, "12.5%",
+            "SETUP BROKEN: the row shows a percent sign"
+        );
+        assert_eq!(
+            copy_text(&percent, "", Format::Percent),
+            "12.5",
+            "a percent result copies the number, not the sign"
+        );
+
+        let turkish = shown("12.5", Format::Percent, Language::Turkish);
+        assert_eq!(
+            turkish, "%12,5",
+            "SETUP BROKEN: Turkish puts the sign in front"
+        );
+        assert_eq!(
+            copy_text(&turkish, "", Format::Percent),
+            "12,5",
+            "the chosen decimal mark stays, the sign goes"
+        );
+
+        let approximate = shown("1/3", Format::Number, Language::English);
+        assert_eq!(
+            approximate, "≈ 0.3333333333",
+            "SETUP BROKEN: an approximate result carries the marker"
+        );
+        assert_eq!(
+            copy_text(&approximate, "", Format::Number),
+            "0.3333333333",
+            "the marker is not part of the copied number"
+        );
+
+        let money = shown("1234.56", Format::Money, Language::English);
+        assert_eq!(money, "1\u{A0}234.56", "SETUP BROKEN: money is grouped");
+        assert_eq!(
+            copy_text(&money, "", Format::Money),
+            "1234.56",
+            "a grouped row copies as a plain number, as every other copy in the app does"
+        );
+
+        assert_eq!(
+            copy_text(&format!("{percent} months"), "months", Format::Percent),
+            "12.5",
+            "the unit is a label, not part of the number"
+        );
+
+        // Control: a date row is not a number, so it copies exactly what it shows.
+        let date = shown("date(2026;10;21)", Format::Date, Language::English);
+        assert_eq!(
+            copy_text(&date, "", Format::Date),
+            date,
+            "SETUP BROKEN: date results still copy as shown"
+        );
     }
 }

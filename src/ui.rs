@@ -1,6 +1,8 @@
 mod app;
 mod calculator;
 mod formulas;
+mod history_display;
+mod notes;
 mod screenshot;
 mod settings;
 mod shortcuts;
