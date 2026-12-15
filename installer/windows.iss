@@ -3,15 +3,15 @@
 #endif
 
 [Setup]
-AppId=RustCalc.Desktop
-AppName=RustCalc
+AppId=devDocs404.Calculator
+AppName=Calculator
 AppVersion={#AppVersion}
-AppPublisher=Ersin Koc
-AppPublisherURL=https://github.com/ersinkoc/rustcalc
-AppUpdatesURL=https://github.com/ersinkoc/rustcalc/releases
-AppSupportURL=https://github.com/ersinkoc/rustcalc/issues
-DefaultDirName={localappdata}\Programs\RustCalc
-DefaultGroupName=RustCalc
+AppPublisher=devDocs404
+AppPublisherURL=https://github.com/devDocs404/Calculator
+AppUpdatesURL=https://github.com/devDocs404/Calculator/releases
+AppSupportURL=https://github.com/devDocs404/Calculator/issues
+DefaultDirName={localappdata}\Programs\Calculator
+DefaultGroupName=Calculator
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 MinVersion=10.0
@@ -22,9 +22,9 @@ ArchitecturesInstallIn64BitMode=arm64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
-SetupIconFile=..\assets\rustcalc.ico
-UninstallDisplayIcon={app}\bin\rustcalc.exe
-OutputBaseFilename=rustcalc-v{#AppVersion}-windows-{#TargetArch}-setup
+SetupIconFile=..\assets\calculator.ico
+UninstallDisplayIcon={app}\bin\calculator.exe
+OutputBaseFilename=calculator-v{#AppVersion}-windows-{#TargetArch}-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern dynamic
@@ -35,19 +35,13 @@ ChangesEnvironment=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [CustomMessages]
-english.AddToPath=Add RustCalc to my PATH
-turkish.AddToPath=RustCalc uygulamasını PATH değişkenime ekle
+english.AddToPath=Add Calculator to my PATH
 english.StartMenu=Create a Start menu shortcut
-turkish.StartMenu=Başlat menüsü kısayolu oluştur
-english.Launch=Open RustCalc
-turkish.Launch=RustCalc uygulamasını aç
-english.DirectoryConflict=Choose an empty folder or the folder of an existing RustCalc installation.
-turkish.DirectoryConflict=Boş bir klasör veya mevcut bir RustCalc kurulumunun klasörünü seçin.
-english.DirectoryChanged=Use the registered RustCalc folder, or uninstall it before choosing a different folder.
-turkish.DirectoryChanged=Kayıtlı RustCalc klasörünü kullanın veya başka bir klasör seçmeden önce uygulamayı kaldırın.
+english.Launch=Open Calculator
+english.DirectoryConflict=Choose an empty folder or the folder of an existing Calculator installation.
+english.DirectoryChanged=Use the registered Calculator folder, or uninstall it before choosing a different folder.
 
 [Tasks]
 Name: "startmenu"; Description: "{cm:StartMenu}"
@@ -55,25 +49,25 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Name: "userpath"; Description: "{cm:AddToPath}"; Flags: unchecked
 
 [Files]
-Source: "{#AppBinary}"; DestDir: "{app}\bin"; DestName: "rustcalc.exe"; Flags: ignoreversion
-Source: "..\LICENSE"; DestDir: "{app}"; DestName: "RustCalc-LICENSE.txt"; Flags: ignoreversion
+Source: "{#AppBinary}"; DestDir: "{app}\bin"; DestName: "calculator.exe"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "Calculator-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\RustCalc"; Filename: "{app}\bin\rustcalc.exe"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{userdesktop}\RustCalc"; Filename: "{app}\bin\rustcalc.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\Calculator"; Filename: "{app}\bin\calculator.exe"; WorkingDir: "{app}"; Tasks: startmenu
+Name: "{userdesktop}\Calculator"; Filename: "{app}\bin\calculator.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\bin\rustcalc.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\bin\calculator.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-Type: files; Name: "{app}\bin\rustcalc.previous.exe"
-Type: files; Name: "{app}\bin\rustcalc.exe.update-lock"
+Type: files; Name: "{app}\bin\calculator.previous.exe"
+Type: files; Name: "{app}\bin\calculator.exe.update-lock"
 Type: dirifempty; Name: "{app}\bin"
 
 [Code]
 const
-  OwnershipKey = 'Software\RustCalc\Desktop';
-  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\RustCalc.Desktop_is1';
+  OwnershipKey = 'Software\devDocs404\Calculator';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\devDocs404.Calculator_is1';
 
 var
   LegacyInstall: Boolean;
@@ -82,10 +76,10 @@ function IsLegacyDirectory(Dir: String): Boolean;
 var
   Marker: AnsiString;
 begin
-  Result := FileExists(Dir + '\bin\rustcalc.exe') and
+  Result := FileExists(Dir + '\bin\calculator.exe') and
     FileExists(Dir + '\uninstall.ps1') and
     LoadStringFromFile(Dir + '\install.json', Marker) and
-    (Pos('"RustCalc"', String(Marker)) > 0);
+    ((Pos('"Calculator"', String(Marker)) > 0) or (Pos('"RustCalc"', String(Marker)) > 0));
 end;
 
 function DirectoryHasContents(Dir: String): Boolean;

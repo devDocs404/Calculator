@@ -1,33 +1,30 @@
 <div align="center">
 
-<img src="assets/rustcalc.png" width="96" height="96" alt="RustCalc calculator icon">
+<img src="assets/calculator.png" width="96" height="96" alt="Calculator icon">
 
-# RustCalc
+# Calculator
 
 **Room to think. A native calculator built in Rust.**
 
-[![Checks](https://github.com/ersinkoc/rustcalc/actions/workflows/check.yml/badge.svg)](https://github.com/ersinkoc/rustcalc/actions/workflows/check.yml)
+[![Checks](https://github.com/devDocs404/Calculator/actions/workflows/check.yml/badge.svg)](https://github.com/devDocs404/Calculator/actions/workflows/check.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-99c995.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.93%2B-orange.svg)](Cargo.toml)
 
-Exact decimal arithmetic · Ready-made formulas · Date math · Unit conversion · Programmer tools · Function plots
+Exact decimal arithmetic · Ready-made formulas · Date math · Unit conversion · Math notes
 
-[Windows x64 Setup][windows-x64-setup] · [Windows ARM64 Setup][windows-arm64-setup] · [All downloads](https://github.com/ersinkoc/rustcalc/releases/latest) · [Türkçe kullanım kılavuzu](docs/KULLANIM_KILAVUZU.md)
+[Windows x64 Setup][windows-x64-setup] · [Windows ARM64 Setup][windows-arm64-setup] · [All downloads](https://github.com/devDocs404/Calculator/releases/latest)
 
 </div>
 
-![RustCalc on Windows with a live calculation, keypad, and calculation history](docs/images/calculator-en-dark.png)
+![Calculator on Windows with a live calculation, keypad, and calculation history](docs/images/calculator-en-dark.png)
 
-RustCalc is an open-source [GPUI](https://gpui.rs/) desktop calculator for **Windows, Linux and macOS**. You type whole
+Calculator is an open-source [GPUI](https://gpui.rs/) desktop calculator for **Windows, Linux and macOS**. You type whole
 expressions, see the result while you type, and keep a searchable history. It
 also has ready-made calculations for loans, VAT, dates and more, and lets you
-build your own. Everything runs locally with no account, and the interface is
-fully available in **English and Turkish** (switch with **EN / TR** in the
-sidebar).
+build your own. Everything runs locally with no account or telemetry.
 
 > Official binaries: Windows and Linux (x64 and ARM64) and macOS (Apple silicon and Intel).
-> They are unsigned; the installers and updater verify SHA-256 checksums of
-> published GitHub Releases.
+> They are unsigned; the installers verify SHA-256 checksums of published GitHub Releases.
 
 ## What you can do
 
@@ -35,13 +32,11 @@ sidebar).
 | --- | --- |
 | **Calculate** | Everyday and scientific calculations with a live result, variables, memory and history |
 | **Convert units** | Length, mass, temperature, area, volume, speed, time, data, pressure, energy and power |
-| **Programmer** | 8–64-bit integers in HEX/DEC/OCT/BIN, signed or unsigned, with a clickable bit map |
-| **Plot a graph** | Up to three functions of `x`, with pan, zoom, roots and intersections |
 | **Math notes** | Saved plain-text pages with live calculations, unit and currency conversions |
 | **Formulas** | 21 ready-made calculations (finance, dates, everyday, health) and your own formulas |
 
 Press **F1** for examples and keyboard shortcuts. **Settings** (Ctrl+,) sets
-the language, appearance, text size, and number format.
+the appearance, text size, and number format.
 
 ## Screenshots
 
@@ -51,32 +46,22 @@ scientific keypad visible at the default text size.
 
 ![All scientific and standard keys visible at the minimum 720 by 720 client size](docs/images/calculator-scientific-minimum.png)
 
-| Formulas | Function plots |
+| Formulas | Math notes |
 | --- | --- |
-| ![Live loan payment calculation in the formulas workspace](docs/images/formulas-en-dark.png) | ![Function plot in the light theme with its roots marked](docs/images/graph-en-light.png) |
+| ![Live loan payment calculation in the formulas workspace](docs/images/formulas-en-dark.png) | ![Math notes showing a trip budget, currency conversion and live results](docs/images/notes-en-dark.png) |
 
 <details>
-<summary>Calculator themes, Turkish interface, and more workspaces</summary>
+<summary>Calculator themes and more workspaces</summary>
 
-| Light | Turkish dark |
+| Light | Unit conversion |
 | --- | --- |
-| ![Calculator in English with the light theme](docs/images/calculator-en-light.png) | ![Calculator in Turkish with the dark theme](docs/images/calculator-tr-dark.png) |
-
-| Compact | High contrast |
-| --- | --- |
-| ![Compact Turkish calculator with the history button](docs/images/calculator-tr-compact.png) | ![Compact Turkish calculator with the high-contrast theme](docs/images/calculator-tr-high-contrast.png) |
-
-| Unit conversion | Programmer |
-| --- | --- |
-| ![Unit conversion workspace](docs/images/converter-en.png) | ![Turkish programmer workspace showing multiple bases and the bit map](docs/images/programmer-tr.png) |
-
-![Settings in Turkish with theme, number format and keyboard shortcut options](docs/images/settings-tr-dark.png)
+| ![Calculator in English with the light theme](docs/images/calculator-en-light.png) | ![Unit conversion workspace](docs/images/converter-en.png) |
 
 </details>
 
 ## Quick start
 
-1. [Install](#installation) RustCalc and open it.
+1. [Install](#installation) Calculator and open it.
 2. Type `1250 * 12` — the result appears immediately. Press **Enter** to save it
    to the history on the right.
 3. Type `+ 20%` and press Enter: the calculation continues from the last result
@@ -207,9 +192,9 @@ The [user guide](docs/USER_GUIDE.md) covers every workspace in detail.
 
 ## Frequently asked questions
 
-**Why is `100 + 10%` 110 and not 100.1?** RustCalc follows the convention of
+**Why is `100 + 10%` 110 and not 100.1?** Calculator follows the convention of
 shop and phone calculators: `+ 10%` means "add ten percent". On its own `10%`
-is 0.1, and `100 * 10%` is 10. Versions before 0.5 divided by 100 everywhere.
+is 0.1, and `100 * 10%` is 10.
 
 **Why does `0.1 + 0.2` give exactly 0.3?** Arithmetic uses decimal numbers rather
 than binary floating point, so everyday amounts add up the way they do on paper.
@@ -224,8 +209,8 @@ Type numbers without thousands separators: `1000 + 1`.
 shown under the result instead of a misleading huge number.
 
 **Where is my data?** History, memory, settings and your formulas are in
-`%APPDATA%\RustCalc\data\app.ron` on Windows, `~/.local/share/rustcalc/app.ron`
-on Linux and `~/Library/Application Support/RustCalc/app.ron` on macOS. Updates
+`%APPDATA%\Calculator\data\app.ron` on Windows, `~/.local/share/calculator/app.ron`
+on Linux and `~/Library/Application Support/Calculator/app.ron` on macOS. Updates
 and uninstalling keep it.
 
 ## Installation
@@ -234,61 +219,61 @@ and uninstalling keep it.
 | --- | --- | --- |
 | Windows x64 | [Windows x64 Setup][windows-x64-setup] | Portable EXE, ZIP or `install.ps1` |
 | Windows ARM64 | [Windows ARM64 Setup][windows-arm64-setup] | Portable EXE, ZIP or `install.ps1` |
-| Linux x64 | `install.sh` | `rustcalc-linux-x86_64` or the tar.gz |
-| Linux ARM64 | `install.sh` | `rustcalc-linux-aarch64` or the tar.gz |
-| macOS, Apple silicon | `install.sh` | `rustcalc-macos-aarch64` or the tar.gz with `RustCalc.app` |
-| macOS, Intel | `install.sh` | `rustcalc-macos-x86_64` or the tar.gz with `RustCalc.app` |
+| Linux x64 | `install.sh` | `calculator-linux-x86_64` or the tar.gz |
+| Linux ARM64 | `install.sh` | `calculator-linux-aarch64` or the tar.gz |
+| macOS, Apple silicon | `install.sh` | `calculator-macos-aarch64` or the tar.gz with `Calculator.app` |
+| macOS, Intel | `install.sh` | `calculator-macos-x86_64` or the tar.gz with `Calculator.app` |
 
 No administrator access is needed. See [installation details](docs/INSTALLATION.md)
 for options, offline installs, removal and troubleshooting.
 
 ### Windows
 
-Open the matching **Setup EXE** from a 0.9.0 or newer release. It installs for
-your Windows account, registers RustCalc in **Installed apps**, and offers
+Open the matching **Setup EXE** from a release. It installs for
+your Windows account, registers Calculator in **Installed apps**, and offers
 Start menu, desktop and PATH options. For scripted installs, run `install.ps1`
 in PowerShell.
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/ersinkoc/rustcalc/main/install.ps1 -OutFile install-rustcalc.ps1
-# Review install-rustcalc.ps1 before running it.
-& .\install-rustcalc.ps1
-rustcalc
+Invoke-WebRequest https://raw.githubusercontent.com/devDocs404/Calculator/main/install.ps1 -OutFile install-calculator.ps1
+# Review install-calculator.ps1 before running it.
+& .\install-calculator.ps1
+calculator
 ```
 
-The PowerShell installer uses `%LOCALAPPDATA%\Programs\RustCalc`, creates a Start menu
+The PowerShell installer uses `%LOCALAPPDATA%\Programs\Calculator`, creates a Start menu
 shortcut, and adds its `bin` directory to your user PATH. Downloads are checked
 against `SHA256SUMS` and version-verified before anything is installed.
 
 ```powershell
-& .\install-rustcalc.ps1 -Version 0.4.0
-& .\install-rustcalc.ps1 -InstallDir "$env:LOCALAPPDATA\Tools\RustCalc"
-& .\install-rustcalc.ps1 -NoPath -NoShortcut
+& .\install-calculator.ps1 -Version 0.10.0
+& .\install-calculator.ps1 -InstallDir "$env:LOCALAPPDATA\Tools\Calculator"
+& .\install-calculator.ps1 -NoPath -NoShortcut
 ```
 
 ### Linux and macOS
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/ersinkoc/rustcalc/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/devDocs404/Calculator/main/install.sh
 # Review install.sh before running it.
 sh install.sh
-rustcalc
+calculator
 ```
 
 The installer picks the right binary, verifies it against `SHA256SUMS` and its
-version, installs it to `~/.local/opt/rustcalc`, links `~/.local/bin/rustcalc`,
-and adds a menu entry (Linux) or `~/Applications/RustCalc.app` (macOS). It never
+version, installs it to `~/.local/opt/calculator`, links `~/.local/bin/calculator`,
+and adds a menu entry (Linux) or `~/Applications/Calculator.app` (macOS). It never
 edits your shell startup files. Uninstall with
-`sh ~/.local/opt/rustcalc/uninstall.sh`.
+`sh ~/.local/opt/calculator/uninstall.sh`.
 
-On macOS, a `RustCalc.app` downloaded with a browser is unsigned, so open it the
+On macOS, a `Calculator.app` downloaded with a browser is unsigned, so open it the
 first time with Control-click → **Open**. Apps installed by `install.sh` are not
 affected.
 
 ### Portable
 
 Download the binary or archive for your system from
-[GitHub Releases](https://github.com/ersinkoc/rustcalc/releases), check it against
+[GitHub Releases](https://github.com/devDocs404/Calculator/releases), check it against
 the release's `SHA256SUMS`, and run it from any folder.
 
 ### Build from source
@@ -298,41 +283,10 @@ Windows SDK with `fxc.exe` on Windows, the GPUI packages in the check workflow
 on Linux, and Xcode command-line tools on macOS.
 
 ```powershell
-git clone https://github.com/ersinkoc/rustcalc.git
-cd rustcalc
+git clone https://github.com/devDocs404/Calculator.git
+cd Calculator
 cargo run --release --locked
 ```
-
-## Updates
-
-Open **About & updates → Check for updates**, review the version and select
-**Install update**, then restart.
-
-Automatic updates are off until you choose otherwise. On first launch the app
-asks once. You can change your choice under **About & updates → Automatic
-updates**:
-
-| Mode | Behavior |
-| --- | --- |
-| Off | Never connects unless you check manually |
-| Notify me | Checks at most once a day and shows a banner with the available version |
-| Install automatically | Checks daily, downloads, verifies and installs. Select **Restart** to apply it |
-
-RustCalc restarts on request. The updater keeps a rollback copy beside the
-program when it can. Use **Updates → Restore previous version** or
-`rustcalc update --rollback` to restore it. Running the command again returns
-to the newer version.
-
-```powershell
-rustcalc --version
-rustcalc update --check     # Check only
-rustcalc update             # Download, verify and install
-rustcalc update --rollback  # Go back to the version the last update replaced
-```
-
-Only newer stable versions from `ersinkoc/rustcalc` are accepted, and every
-download must match the release checksums and run with the expected version
-before it replaces anything. Read the [update design and trust model](docs/UPDATES.md).
 
 ## Keyboard
 
@@ -353,20 +307,19 @@ These are the defaults: change any of them under **Settings → Shortcuts**.
 Over a plot: arrow keys move, `+` / `-` zoom, Home resets.
 
 ```powershell
-rustcalc --lang tr        # Start in Turkish (saved)
-rustcalc --compact        # Smaller window
-rustcalc --light          # Light appearance
-rustcalc --high-contrast  # High-contrast appearance
-rustcalc --formulas       # Open the Formulas workspace
-rustcalc --notes          # Open Math notes
-rustcalc --help
+calculator --compact        # Smaller window
+calculator --light          # Light appearance
+calculator --high-contrast  # High-contrast appearance
+calculator --converter      # Open the Unit converter workspace
+calculator --formulas       # Open the Formulas workspace
+calculator --notes          # Open Math notes
+calculator --help
 ```
 
 ## Privacy
 
 Everything works offline. There is no telemetry, account, advertising or
-analytics. GitHub is contacted only for update checks you request or enable, and
-calculations are never sent. State is saved locally every few seconds and on
+analytics. Calculations are never sent. State is saved locally every few seconds and on
 exit. Calculator drafts are not saved, but Math notes pages are. Currency
 conversions use dated offline rates. **Refresh rates** downloads a reference
 table from [Frankfurter](https://api.frankfurter.dev/v1/latest), not your inputs.
@@ -395,14 +348,14 @@ checks on its platform runners. See [contributing](CONTRIBUTING.md), [architectu
 
 Official binaries cover Windows and Linux on x64 and ARM64 and macOS, and are
 unsigned. GPUI provides keyboard navigation and high-contrast mode through
-RustCalc's controls. Screen-reader integration for the GPUI interface remains
+Calculator's controls. Screen-reader integration for the GPUI interface remains
 pending. Workday
 calculations skip weekends but do not know public holidays. Planned work is in
 [the roadmap](docs/ROADMAP.md).
 
-[windows-x64-setup]: https://github.com/ersinkoc/rustcalc/releases/download/v0.10.0/rustcalc-v0.10.0-windows-x86_64-setup.exe
-[windows-arm64-setup]: https://github.com/ersinkoc/rustcalc/releases/download/v0.10.0/rustcalc-v0.10.0-windows-aarch64-setup.exe
+[windows-x64-setup]: https://github.com/devDocs404/Calculator/releases/download/v0.10.0/calculator-v0.10.0-windows-x86_64-setup.exe
+[windows-arm64-setup]: https://github.com/devDocs404/Calculator/releases/download/v0.10.0/calculator-v0.10.0-windows-aarch64-setup.exe
 
 ## License
 
-[MIT](LICENSE) © 2026 [Ersin Koç](https://github.com/ersinkoc).
+[MIT](LICENSE) © 2026 devDocs404 · Based on [RustCalc](https://github.com/ersinkoc/rustcalc) © 2026 [Ersin Koç](https://github.com/ersinkoc).

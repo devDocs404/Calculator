@@ -1,11 +1,10 @@
 //! Reusable calculations: named inputs feed a sequence of result expressions.
 //! Built-in templates and user formulas share one schema, so a template can be
 //! duplicated and edited, and formulas can be shared as JSON files.
-use crate::numfmt::NumberStyle;
 use crate::{
     dates,
     engine::{self, Context, Expression, Value, Variables},
-    i18n::Language,
+    numfmt::NumberStyle,
 };
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
@@ -13,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_FIELDS: usize = 20;
 pub const MAX_FORMULAS: usize = 200;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
-const FORMAT_NAME: &str = "rustcalc-formulas";
+const FORMAT_NAME: &str = "calculator-formulas";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -96,9 +95,9 @@ pub fn is_builtin(id: &str) -> bool {
 }
 
 impl Formula {
-    /// A blank formula with one input and one result, ready for editing, with
-    /// its starting labels in `language`. An empty category lists as Custom.
-    pub fn blank(language: Language) -> Self {
+    /// A blank formula with one input and one result, ready for editing.
+    /// An empty category lists as Custom.
+    pub fn blank() -> Self {
         Self {
             id: String::new(),
             name: String::new(),
@@ -112,27 +111,18 @@ impl Formula {
             }],
             outputs: vec![Output {
                 name: "result".into(),
-                label: language.text("Result"),
+                label: "Result".into(),
                 expression: "a * 2".into(),
                 format: Format::Number,
                 unit: String::new(),
             }],
         }
     }
-    /// An editable copy with its visible text in `language`.
-    pub fn localized_copy(&self, language: Language) -> Self {
+    /// An editable copy with its id and category cleared.
+    pub fn editable_copy(&self) -> Self {
         let mut copy = self.clone();
         copy.id = String::new();
-        copy.name = language.text(&self.name);
         copy.category = String::new();
-        copy.description = language.text(&self.description);
-        for field in &mut copy.inputs {
-            field.label = language.text(&field.label);
-        }
-        for output in &mut copy.outputs {
-            output.label = language.text(&output.label);
-            output.unit = language.text(&output.unit);
-        }
         copy
     }
     pub fn defaults(&self) -> Vec<String> {
@@ -218,7 +208,7 @@ fn known_names(formula: &Formula, until: &Output) -> Vec<String> {
 
 /// The evaluated inputs and results of one formula.
 /// Whether a typed number looks like it uses thousands separators, such as
-/// `250.000` or `1,500`, which RustCalc reads as 250 and 1.5.
+/// `250.000` or `1,500`, which Calculator reads as 250 and 1.5.
 pub fn looks_grouped(text: &str) -> bool {
     let text = text.trim();
     let Some(separator) = text.chars().find(|c| matches!(c, '.' | ',')) else {
@@ -314,16 +304,9 @@ fn date_serial(value: Value) -> Result<i64, String> {
 /// Display text for a result, in the user's number style (decimal mark and
 /// grouping). Numbers keep up to ten decimals (or the chosen fixed number);
 /// money always shows two and percentages up to two.
-pub fn format(
-    value: Value,
-    format: Format,
-    language: Language,
-    style: NumberStyle,
-) -> Result<String, String> {
-    let turkish = language == Language::Turkish;
-    let shown = |n: Decimal, decimals: Option<u32>| {
-        NumberStyle { decimals, ..style }.show(&n.to_string(), language)
-    };
+pub fn format(value: Value, format: Format, style: NumberStyle) -> Result<String, String> {
+    let shown =
+        |n: Decimal, decimals: Option<u32>| NumberStyle { decimals, ..style }.show(&n.to_string());
     Ok(match format {
         Format::Number => {
             // The place being shown is the only rounding. Rounding to ten
@@ -352,21 +335,17 @@ pub fn format(
                     .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
                 None,
             );
-            if turkish {
-                format!("%{text}")
-            } else {
-                format!("{text}%")
-            }
+            format!("{text}%")
         }
         Format::Date => {
             let serial = date_serial(value)?;
             format!(
                 "{}  ·  {}",
-                dates::format(serial, turkish),
-                language.text(dates::weekday_name(serial))
+                dates::format(serial),
+                dates::weekday_name(serial)
             )
         }
-        Format::Weekday => language.text(dates::weekday_name(date_serial(value)?)),
+        Format::Weekday => dates::weekday_name(date_serial(value)?).to_owned(),
     })
 }
 
@@ -388,10 +367,10 @@ pub fn to_json(formulas: &[Formula]) -> String {
 
 /// Parse and validate a shared formula file; every formula must be valid.
 pub fn from_json(text: &str) -> Result<Vec<Formula>, String> {
-    let file: File =
-        serde_json::from_str(text).map_err(|_| "This is not a RustCalc formula file".to_owned())?;
+    let file: File = serde_json::from_str(text)
+        .map_err(|_| "This is not a Calculator formula file".to_owned())?;
     if file.format != FORMAT_NAME {
-        return Err("This is not a RustCalc formula file".into());
+        return Err("This is not a Calculator formula file".into());
     }
     if file.version != 1 {
         return Err("Unsupported formula file version".into());
@@ -463,7 +442,8 @@ pub fn read_file(path: &std::path::Path) -> Result<Vec<Formula>, String> {
     }
     let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
     from_json(
-        std::str::from_utf8(bytes).map_err(|_| "This is not a RustCalc formula file".to_owned())?,
+        std::str::from_utf8(bytes)
+            .map_err(|_| "This is not a Calculator formula file".to_owned())?,
     )
 }
 
@@ -483,15 +463,14 @@ mod tests {
             ..Default::default()
         }
     }
-    fn shown(formula: &Formula, values: &[&str], language: Language) -> Vec<String> {
+    fn shown(formula: &Formula, values: &[&str]) -> Vec<String> {
         let values: Vec<String> = values.iter().map(|s| s.to_string()).collect();
         let run = run(formula, &values, context());
         run.outputs
             .iter()
             .zip(&formula.outputs)
             .map(|(value, output)| match value {
-                Ok(v) => format(*v, output.format, language, NumberStyle::default())
-                    .unwrap_or_else(|e| e),
+                Ok(v) => format(*v, output.format, NumberStyle::default()).unwrap_or_else(|e| e),
                 Err(e) => format!("error: {e}"),
             })
             .collect()
@@ -515,13 +494,7 @@ mod tests {
                 let value = value
                     .as_ref()
                     .unwrap_or_else(|e| panic!("{} {}: {e}", formula.id, output.name));
-                format(
-                    *value,
-                    output.format,
-                    Language::English,
-                    NumberStyle::default(),
-                )
-                .unwrap();
+                format(*value, output.format, NumberStyle::default()).unwrap();
             }
         }
     }
@@ -530,29 +503,22 @@ mod tests {
     fn finance_templates_match_reference_values() {
         // 100 000 at 3.5% over 10 years: 988.86 per month (standard annuity).
         assert_eq!(
-            shown(builtin("loan"), &["100000", "3.5", "10"], Language::English),
+            shown(builtin("loan"), &["100000", "3.5", "10"]),
             ["120", "988.86", "118\u{A0}663.04", "18\u{A0}663.04"]
         );
         assert_eq!(
-            shown(builtin("loan"), &["12000", "0", "1"], Language::Turkish),
-            ["12", "1\u{A0}000,00", "12\u{A0}000,00", "0,00"]
+            shown(builtin("loan"), &["12000", "0", "1"]),
+            ["12", "1\u{A0}000.00", "12\u{A0}000.00", "0.00"]
         );
         assert_eq!(
-            shown(builtin("vat_remove"), &["1200", "20"], Language::English),
+            shown(builtin("vat_remove"), &["1200", "20"]),
             ["1\u{A0}000.00", "200.00"]
         );
         assert_eq!(
-            shown(
-                builtin("compound"),
-                &["10000", "5", "10", "1"],
-                Language::English
-            ),
+            shown(builtin("compound"), &["10000", "5", "10", "1"]),
             ["16\u{A0}288.95", "6\u{A0}288.95", "62.89%"]
         );
-        assert_eq!(
-            shown(builtin("change"), &["80", "100"], Language::Turkish),
-            ["20", "%25"]
-        );
+        assert_eq!(shown(builtin("change"), &["80", "100"]), ["20", "25%"]);
     }
 
     #[test]
@@ -570,26 +536,13 @@ mod tests {
     #[test]
     fn templates_round_like_people_expect() {
         // 179.9 km at 60 km/h is 179.9 minutes: 3 h 0 min, never 2 h 60 min.
-        assert_eq!(
-            shown(builtin("travel"), &["179.9", "60"], Language::English),
-            ["3", "0"]
-        );
-        assert_eq!(
-            shown(builtin("travel"), &["179.55", "90"], Language::English),
-            ["2", "0"]
-        );
+        assert_eq!(shown(builtin("travel"), &["179.9", "60"]), ["3", "0"]);
+        assert_eq!(shown(builtin("travel"), &["179.55", "90"]), ["2", "0"]);
         // A BMI of exactly 22.25 rounds half up.
-        assert_eq!(
-            shown(builtin("bmi"), &["89", "200"], Language::English)[0],
-            "22.3"
-        );
+        assert_eq!(shown(builtin("bmi"), &["89", "200"])[0], "22.3");
         // Small unit prices keep enough digits to compare.
         assert_eq!(
-            shown(
-                builtin("unit_price"),
-                &["2.49", "750", "3.29", "1000"],
-                Language::English
-            )[..2],
+            shown(builtin("unit_price"), &["2.49", "750", "3.29", "1000"])[..2],
             ["0.00332", "0.00329"]
         );
     }
@@ -597,31 +550,19 @@ mod tests {
     #[test]
     fn date_templates_use_calendar_rules() {
         assert_eq!(
-            shown(
-                builtin("between"),
-                &["2026-10-21", "31.12.2026"],
-                Language::English
-            ),
+            shown(builtin("between"), &["2026-10-21", "31.12.2026"]),
             ["71", "10.14", "51", "2"]
         );
         assert_eq!(
-            shown(builtin("add_days"), &["today()", "-21"], Language::Turkish),
-            ["30.09.2026  ·  Çarşamba", "Çarşamba"]
+            shown(builtin("add_days"), &["today()", "-21"]),
+            ["2026-09-30  ·  Wednesday", "Wednesday"]
         );
         assert_eq!(
-            shown(
-                builtin("add_workdays"),
-                &["2026-10-23", "1"],
-                Language::English
-            ),
+            shown(builtin("add_workdays"), &["2026-10-23", "1"]),
             ["2026-10-26  ·  Monday", "Monday", "3"]
         );
         assert_eq!(
-            shown(
-                builtin("age"),
-                &["1990-05-15", "2026-10-21"],
-                Language::English
-            ),
+            shown(builtin("age"), &["1990-05-15", "2026-10-21"]),
             ["36", "5", "13\u{A0}308", "2027-05-15  ·  Saturday", "206"]
         );
     }
@@ -654,7 +595,6 @@ mod tests {
         format(
             *run.outputs[1].as_ref().unwrap(),
             Format::Money,
-            Language::English,
             NumberStyle::default(),
         )
         .unwrap()
@@ -662,7 +602,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_bad_names_and_forward_references() {
-        let mut formula = Formula::blank(Language::English);
+        let mut formula = Formula::blank();
         formula.name = "Test".into();
         assert_eq!(validate(&formula), Ok(()));
         let check = |edit: fn(&mut Formula)| {
@@ -720,21 +660,21 @@ mod tests {
 
     #[test]
     fn files_round_trip_and_merging_skips_duplicates() {
-        let mut mine = vec![builtin("bmi").localized_copy(Language::Turkish)];
+        let mut mine = vec![builtin("bmi").editable_copy()];
         mine[0].id = new_id(&mine, 7);
         assert_eq!(mine[0].id, "custom-7");
-        assert_eq!(mine[0].name, "Vücut kitle indeksi");
+        assert_eq!(mine[0].name, "Body mass index");
         let text = to_json(&mine);
         let loaded = from_json(&text).unwrap();
         assert_eq!(loaded, mine);
         assert_eq!(merge(&mut mine, loaded, 100), Ok(0));
-        let mut other = Formula::blank(Language::English);
+        let mut other = Formula::blank();
         other.name = "Other".into();
         assert_eq!(merge(&mut mine, vec![other.clone(), other], 100), Ok(1));
         assert_eq!(mine[1].id, "custom-100");
         assert_eq!(
             from_json("{}").unwrap_err(),
-            "This is not a RustCalc formula file"
+            "This is not a Calculator formula file"
         );
         assert_eq!(
             from_json(&text.replace("\"version\": 1", "\"version\": 2")).unwrap_err(),
@@ -742,7 +682,7 @@ mod tests {
         );
         let invalid = text.replace("\"bmi\"", "\"sqrt\"");
         assert_eq!(from_json(&invalid).unwrap_err(), "Reserved name: sqrt");
-        let many = vec![Formula::blank(Language::English); MAX_FORMULAS + 1];
+        let many = vec![Formula::blank(); MAX_FORMULAS + 1];
         let mut full = Vec::new();
         let distinct: Vec<Formula> = many
             .into_iter()
@@ -757,35 +697,6 @@ mod tests {
     }
 
     #[test]
-    fn builtin_text_is_translated_into_turkish() {
-        let tr = |s: &str| Language::Turkish.text(s);
-        for formula in builtins() {
-            let mut texts = vec![&formula.name, &formula.category, &formula.description];
-            texts.extend(formula.inputs.iter().map(|f| &f.label));
-            texts.extend(formula.outputs.iter().map(|o| &o.label));
-            for text in texts {
-                assert_ne!(
-                    &tr(text),
-                    text,
-                    "{}: missing Turkish for {text:?}",
-                    formula.id
-                );
-            }
-            for output in &formula.outputs {
-                if !output.unit.is_empty() && !["L", "kWh", "kg"].contains(&output.unit.as_str()) {
-                    assert_ne!(tr(&output.unit), output.unit, "unit {}", output.unit);
-                }
-            }
-        }
-        for format in Format::ALL {
-            assert_ne!(tr(format.title()), format.title());
-        }
-        for day in dates::WEEKDAYS {
-            assert_ne!(tr(day), day);
-        }
-    }
-
-    #[test]
     fn the_documented_file_example_imports() {
         let guide = include_str!("../docs/FORMULAS.md");
         let start = guide.find("```json").expect("example") + "```json".len();
@@ -797,64 +708,44 @@ mod tests {
     }
 
     #[test]
-    fn money_grouping_and_percent_follow_the_language() {
+    fn money_grouping_and_percent_follow_the_style() {
         let v = |s: &str| Value::exact(s.parse().unwrap());
         assert_eq!(
-            format(
-                v("1234567.891"),
-                Format::Money,
-                Language::English,
-                NumberStyle::default()
-            )
-            .unwrap(),
+            format(v("1234567.891"), Format::Money, NumberStyle::default()).unwrap(),
             "1\u{A0}234\u{A0}567.89"
         );
         assert_eq!(
             format(
                 v("-1234.5"),
                 Format::Money,
-                Language::Turkish,
-                NumberStyle::default()
+                NumberStyle {
+                    mark: crate::numfmt::DecimalMark::Comma,
+                    ..NumberStyle::default()
+                }
             )
             .unwrap(),
             "-1\u{A0}234,50"
         );
         assert_eq!(
-            format(
-                v("0.125"),
-                Format::Money,
-                Language::English,
-                NumberStyle::default()
-            )
-            .unwrap(),
+            format(v("0.125"), Format::Money, NumberStyle::default()).unwrap(),
             "0.13"
         );
         assert_eq!(
-            format(
-                v("999"),
-                Format::Money,
-                Language::English,
-                NumberStyle::default()
-            )
-            .unwrap(),
+            format(v("999"), Format::Money, NumberStyle::default()).unwrap(),
             "999.00"
         );
         assert_eq!(
-            format(
-                v("12.345"),
-                Format::Percent,
-                Language::English,
-                NumberStyle::default()
-            )
-            .unwrap(),
+            format(v("12.345"), Format::Percent, NumberStyle::default()).unwrap(),
             "12.35%"
         );
         assert_eq!(
             format(
                 v("2.5"),
                 Format::Number,
-                Language::Turkish,
-                NumberStyle::default()
+                NumberStyle {
+                    mark: crate::numfmt::DecimalMark::Comma,
+                    ..NumberStyle::default()
+                }
             )
             .unwrap(),
             "2,5"
@@ -866,20 +757,13 @@ mod tests {
                     approximate: true
                 },
                 Format::Number,
-                Language::English,
                 NumberStyle::default()
             )
             .unwrap(),
             "≈ 0.3333333333"
         );
         assert_eq!(
-            format(
-                v("1.5"),
-                Format::Date,
-                Language::English,
-                NumberStyle::default()
-            )
-            .unwrap_err(),
+            format(v("1.5"), Format::Date, NumberStyle::default()).unwrap_err(),
             "Invalid date"
         );
     }

@@ -2,16 +2,16 @@ fn main() {
     #[cfg(windows)]
     {
         use std::{env, fs, path::PathBuf};
-        println!("cargo:rerun-if-changed=assets/rustcalc.ico");
+        println!("cargo:rerun-if-changed=assets/calculator.ico");
         let icon =
-            PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("assets/rustcalc.ico");
+            PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("assets/calculator.ico");
         let icon = icon
             .to_str()
             .expect("UTF-8 resource path")
             .replace('\\', "/");
         let version = env!("CARGO_PKG_VERSION");
         let numbers = version.replace('.', ",");
-        let rc = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("rustcalc.rc");
+        let rc = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("calculator.rc");
         fs::write(
             &rc,
             format!(
@@ -28,10 +28,13 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "RustCalc"
+            VALUE "CompanyName", "devDocs404"
+            VALUE "FileDescription", "Calculator"
             VALUE "FileVersion", "{version}"
-            VALUE "OriginalFilename", "rustcalc.exe"
-            VALUE "ProductName", "RustCalc"
+            VALUE "InternalName", "Calculator"
+            VALUE "LegalCopyright", "© 2026 devDocs404. Based on RustCalc © 2026 Ersin Koç. MIT licensed."
+            VALUE "OriginalFilename", "calculator.exe"
+            VALUE "ProductName", "Calculator"
             VALUE "ProductVersion", "{version}"
         END
     END
@@ -44,7 +47,7 @@ END
             ),
         )
         .expect("write Windows resources");
-        embed_resource::compile_for(&rc, ["rustcalc"], embed_resource::NONE)
+        embed_resource::compile_for(&rc, ["calculator"], embed_resource::NONE)
             .manifest_optional()
             .expect("embed Windows resources");
     }

@@ -3,26 +3,26 @@
 # fixtures built from a real binary. HOME points at a temporary folder, so the
 # user's own files, PATH and menu entries are never touched.
 #
-#   sh scripts/test-install.sh [path/to/release/rustcalc]
+#   sh scripts/test-install.sh [path/to/release/calculator]
 #
 # No `set -e`: every check records PASS or FAIL and the run continues.
 set -u
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-binary="${1:-$repo_root/target/release/rustcalc}"
+binary="${1:-$repo_root/target/release/calculator}"
 [ -x "$binary" ] || { echo "Build first: cargo build --release --locked" >&2; exit 1; }
 version="$(sed -n 's/^version = "\([0-9.]*\)"/\1/p' "$repo_root/Cargo.toml" | head -n 1)"
 case "$(uname -s)-$(uname -m)" in
-    Linux-aarch64) asset=rustcalc-linux-aarch64; os=linux ;;
-    Linux-*) asset=rustcalc-linux-x86_64; os=linux ;;
-    Darwin-arm64) asset=rustcalc-macos-aarch64; os=macos ;;
-    Darwin-*) asset=rustcalc-macos-x86_64; os=macos ;;
+    Linux-aarch64) asset=calculator-linux-aarch64; os=linux ;;
+    Linux-*) asset=calculator-linux-x86_64; os=linux ;;
+    Darwin-arm64) asset=calculator-macos-aarch64; os=macos ;;
+    Darwin-*) asset=calculator-macos-x86_64; os=macos ;;
 esac
 if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then
-    asset=rustcalc-macos-aarch64
+    asset=calculator-macos-aarch64
 fi
 
-root="$(mktemp -d "${TMPDIR:-/tmp}/rustcalc-install-test-XXXXXX")"
+root="$(mktemp -d "${TMPDIR:-/tmp}/calculator-install-test-XXXXXX")"
 trap 'rm -rf "$root"' EXIT
 passed=0
 failed=0
@@ -63,32 +63,32 @@ fixture
 
 sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version" --install-dir "$install_dir" >/dev/null ||
     { echo "FAIL: the first install did not succeed" >&2; exit 1; }
-[ "$(sha "$install_dir/bin/rustcalc")" = "$(sha "$binary")" ]
+[ "$(sha "$install_dir/bin/calculator")" = "$(sha "$binary")" ]
 check $? "installer places the verified binary"
-[ "$("$bin_dir/rustcalc" --version)" = "rustcalc $version" ]
-check $? "the rustcalc link runs the installed version"
-grep -q '"product": "RustCalc"' "$install_dir/install.json"
+[ "$("$bin_dir/calculator" --version)" = "calculator $version" ]
+check $? "the calculator link runs the installed version"
+grep -q '"product": "Calculator"' "$install_dir/install.json"
 check $? "installer writes an ownership marker"
 if [ "$os" = linux ]; then
-    grep -qF "$(cd "$install_dir" && pwd -P)/bin/rustcalc" "$HOME/.local/share/applications/rustcalc.desktop" &&
-        [ -s "$HOME/.local/share/icons/hicolor/64x64/apps/rustcalc.png" ]
+    grep -qF "$(cd "$install_dir" && pwd -P)/bin/calculator" "$HOME/.local/share/applications/calculator.desktop" &&
+        [ -s "$HOME/.local/share/icons/hicolor/64x64/apps/calculator.png" ]
     check $? "a menu entry and icon point at the installation"
 else
     # Run the launcher itself: the path contains ' and $, which it must quote.
-    [ "$("$HOME/Applications/RustCalc.app/Contents/MacOS/RustCalc" --version)" = "rustcalc $version" ]
-    check $? "RustCalc.app launches the installation"
+    [ "$("$HOME/Applications/Calculator.app/Contents/MacOS/Calculator" --version)" = "calculator $version" ]
+    check $? "Calculator.app launches the installation"
 fi
 sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version" --install-dir "$install_dir" >/dev/null
-[ "$("$bin_dir/rustcalc" --version)" = "rustcalc $version" ]
+[ "$("$bin_dir/calculator" --version)" = "calculator $version" ]
 check $? "reinstalling over an existing installation works"
 [ "$PATH" = "$original_path" ] && [ ! -e "$HOME/.profile" ] && [ ! -e "$HOME/.bashrc" ] && [ ! -e "$HOME/.zshrc" ]
 check $? "PATH and shell startup files are never changed"
 
-before="$(sha "$install_dir/bin/rustcalc")"
+before="$(sha "$install_dir/bin/calculator")"
 printf 'tampered' >> "$root/fixture/$asset"
 expect_failure "SHA-256 verification failed" "a tampered binary is rejected" -- \
     --from-directory "$root/fixture" --version "$version" --install-dir "$install_dir"
-[ "$(sha "$install_dir/bin/rustcalc")" = "$before" ]
+[ "$(sha "$install_dir/bin/calculator")" = "$before" ]
 check $? "a rejected download leaves the installation unchanged"
 fixture
 expect_failure "version does not match" "a binary of another version is rejected" -- \
@@ -110,41 +110,41 @@ expect_failure "requires --version" "offline installs need an explicit version" 
     --from-directory "$root/fixture" --install-dir "$install_dir"
 
 echo keep > "$install_dir/keep-me.txt"
-cp "$install_dir/bin/rustcalc" "$install_dir/bin/rustcalc.previous"
-mkdir -p "$HOME/.local/share/rustcalc"; echo history > "$HOME/.local/share/rustcalc/app.ron"
+cp "$install_dir/bin/calculator" "$install_dir/bin/calculator.previous"
+mkdir -p "$HOME/.local/share/calculator"; echo history > "$HOME/.local/share/calculator/app.ron"
 sh "$install_dir/uninstall.sh" >/dev/null
-[ ! -e "$install_dir/bin/rustcalc" ] && [ ! -e "$install_dir/bin/rustcalc.previous" ] && [ ! -L "$bin_dir/rustcalc" ]
+[ ! -e "$install_dir/bin/calculator" ] && [ ! -e "$install_dir/bin/calculator.previous" ] && [ ! -L "$bin_dir/calculator" ]
 check $? "uninstall removes the program, its rollback copy and the command link"
 if [ "$os" = linux ]; then
-    [ ! -e "$HOME/.local/share/applications/rustcalc.desktop" ]
+    [ ! -e "$HOME/.local/share/applications/calculator.desktop" ]
 else
-    [ ! -e "$HOME/Applications/RustCalc.app" ]
+    [ ! -e "$HOME/Applications/Calculator.app" ]
 fi
 check $? "uninstall removes the menu entry or app"
-[ -f "$install_dir/keep-me.txt" ] && [ -f "$HOME/.local/share/rustcalc/app.ron" ]
+[ -f "$install_dir/keep-me.txt" ] && [ -f "$HOME/.local/share/calculator/app.ron" ]
 check $? "uninstall keeps unrelated files, history and preferences"
 if output="$(sh "$repo_root/uninstall.sh" "$root/occupied" 2>&1)"; then
     check 1 "uninstall refuses unmarked folders"
 else
-    printf '%s' "$output" | grep -q "No RustCalc installation marker" && [ -f "$root/occupied/notes.txt" ]
+    printf '%s' "$output" | grep -q "No Calculator installation marker" && [ -f "$root/occupied/notes.txt" ]
     check $? "uninstall refuses unmarked folders"
 fi
 
 
-# Someone else's rustcalc command is left alone, at install and at uninstall.
+# Someone else's calculator command is left alone, at install and at uninstall.
 other="$root/other app"
-ln -s /bin/sh "$bin_dir/rustcalc"
+ln -s /bin/sh "$bin_dir/calculator"
 sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version" --install-dir "$other" >/dev/null &&
-    [ "$(readlink "$bin_dir/rustcalc")" = /bin/sh ]
-check $? "an unrelated rustcalc link is kept"
-sh "$other/uninstall.sh" >/dev/null && [ "$(readlink "$bin_dir/rustcalc")" = /bin/sh ]
-check $? "uninstall keeps an unrelated rustcalc link"
-rm -f "$bin_dir/rustcalc"
+    [ "$(readlink "$bin_dir/calculator")" = /bin/sh ]
+check $? "an unrelated calculator link is kept"
+sh "$other/uninstall.sh" >/dev/null && [ "$(readlink "$bin_dir/calculator")" = /bin/sh ]
+check $? "uninstall keeps an unrelated calculator link"
+rm -f "$bin_dir/calculator"
 
 # A reinstall with --no-link still knows about the earlier link.
 sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version" --install-dir "$other" --no-desktop >/dev/null &&
     sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version" --install-dir "$other" --no-desktop --no-link >/dev/null &&
-    sh "$other/uninstall.sh" >/dev/null && [ ! -L "$bin_dir/rustcalc" ]
+    sh "$other/uninstall.sh" >/dev/null && [ ! -L "$bin_dir/calculator" ]
 check $? "uninstall removes a link recorded by an earlier install"
 
 # A first install that fails midway can be retried in the same folder.
@@ -154,7 +154,7 @@ sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version"
 first=$?
 rm -f "$bin_dir" && mv "$bin_dir.saved" "$bin_dir"
 [ "$first" != 0 ] && sh "$repo_root/install.sh" --from-directory "$root/fixture" --version "$version" --install-dir "$retry" --no-desktop >/dev/null &&
-    sh "$retry/uninstall.sh" >/dev/null && [ ! -e "$retry/bin/rustcalc" ]
+    sh "$retry/uninstall.sh" >/dev/null && [ ! -e "$retry/bin/calculator" ]
 check $? "a failed first install can be retried and uninstalled"
 
 printf 'Installer checks: %s passed, %s failed.\n' "$passed" "$failed"

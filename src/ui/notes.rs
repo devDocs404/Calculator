@@ -1,15 +1,15 @@
 use super::{
     app::Calc,
-    theme::{Palette, column, row},
+    theme::{column, row},
+};
+use calculator::{
+    model::Notebook,
+    notes::{self, Line, Rates},
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
     input::{InputEvent, InputState},
     tooltip::Tooltip,
-};
-use rustcalc::{
-    model::Notebook,
-    notes::{self, Line, Rates},
 };
 use std::{collections::BTreeMap, time::Duration};
 
@@ -31,10 +31,9 @@ impl Editor {
         cx: &mut Context<Calc>,
     ) -> Self {
         if demo {
-            *book.notes.current() = format!(
-                "{}\n500 usd to try\n\nnights = 4\nhotel = nights * 85\nhotel + 10%\n\n120 km to mi",
-                book.language.text("Trip budget")
-            );
+            *book.notes.current() =
+                "Trip budget\n500 usd to eur\n\nnights = 4\nhotel = nights * 85\nhotel + 10%\n\n120 km to mi"
+                    .into();
         }
         Self {
             input: Self::input(book, window, cx),
@@ -58,13 +57,14 @@ impl Editor {
                 .multi_line(true)
                 .soft_wrap(false)
                 .default_value(text)
-                .placeholder("500 usd to try")
+                .placeholder("500 usd to eur")
         });
         cx.subscribe(&input, move |app, input, event, cx| {
             if matches!(event, InputEvent::Change)
                 && let Some(text) = app.notebook.notes.texts.get_mut(page)
             {
                 *text = input.read(cx).value().to_string();
+                app.dirty = true;
                 cx.notify();
             }
         })
@@ -93,7 +93,7 @@ impl Editor {
 }
 
 fn line_height(book: &Notebook) -> Pixels {
-    px((30. * book.zoom()).round())
+    px((28. * book.zoom()).round())
 }
 
 // One fixed-origin, bounded request. Neither amounts nor note contents leave the app.
@@ -140,7 +140,7 @@ impl Calc {
                     app.notebook.notes.cached_rates = Some(json);
                     app.save();
                 } else {
-                    app.notice = Some(app.tr("Could not refresh rates. Previous rates kept."));
+                    app.notice = Some("Could not refresh rates. Previous rates kept.".into());
                 }
                 cx.notify();
             });
@@ -178,7 +178,7 @@ impl Calc {
     }
 
     pub fn math_notes(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = sheet_palette(self.palette);
+        let p = self.palette;
         let pages = &self.notebook.notes;
         let count = pages.texts.len();
         let index = pages.active;
@@ -189,41 +189,34 @@ impl Calc {
             .child(self.title("Math notes"))
             .child(
                 row()
-                    .gap_2()
+                    .gap_1()
                     .when(count > 1, |r| {
                         r.child(
                             self.button("notes-prev", "←", false, cx, move |app, w, cx| {
                                 app.note_page(if index == 0 { count - 1 } else { index - 1 }, w, cx)
                             })
-                            .rounded_none()
+                            .text_xs()
                             .debug_selector(|| "notes-prev".into()),
                         )
                     })
-                    .child(div().text_sm().child(format!(
-                        "{} {} / {}",
-                        self.tr("Page"),
-                        index + 1,
-                        count
-                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .child(format!("Page {} / {}", index + 1, count)),
+                    )
                     .when(count > 1, |r| {
                         r.child(
                             self.button("notes-next", "→", false, cx, move |app, w, cx| {
                                 app.note_page((index + 1) % count, w, cx)
                             })
-                            .rounded_none(),
+                            .text_xs(),
                         )
                     })
                     .child(
-                        self.button(
-                            "notes-new",
-                            self.tr("+ New page"),
-                            false,
-                            cx,
-                            move |app, w, cx| app.note_page(count, w, cx),
-                        )
-                        .rounded_none()
-                        .bg(p.text)
-                        .text_color(p.panel)
+                        self.primary_button("notes-new", "+ New page", cx, move |app, w, cx| {
+                            app.note_page(count, w, cx)
+                        })
+                        .text_xs()
                         .debug_selector(|| "notes-new".into()),
                     ),
             );
@@ -239,10 +232,10 @@ impl Calc {
             "monospace"
         };
         let gutter = column()
-            .w(rems(3.))
+            .w(rems(2.5))
             .pr_2()
             .text_right()
-            .text_sm()
+            .text_xs()
             .font_family(mono)
             .text_color(p.muted)
             .children((0..results.len()).map(|i| {
@@ -256,10 +249,10 @@ impl Calc {
             }));
         let answers = column()
             .w(relative(0.37))
-            .max_w(rems(24.))
+            .max_w(rems(20.))
             .min_w_0()
             .flex_shrink_0()
-            .bg(p.bg)
+            .bg(p.bar)
             .border_l_1()
             .border_color(p.line)
             .font_family(mono)
@@ -284,8 +277,6 @@ impl Calc {
                         d.tooltip(move |w, cx| Tooltip::new(value.clone()).build(w, cx))
                     })
             }));
-        // Let the sheet own vertical scrolling. The editor only scrolls horizontally;
-        // neither a long expression nor a long answer can wrap onto the next line.
         let sheet = div()
             .id(("notes-sheet", index))
             .flex_1()
@@ -295,6 +286,7 @@ impl Calc {
             .bg(p.panel)
             .border_1()
             .border_color(p.line)
+            .rounded_b(px(14.))
             .child(
                 div()
                     .flex()
@@ -312,7 +304,7 @@ impl Calc {
                                     .w_full()
                                     .h_full()
                                     .py_0()
-                                    .text_size(rems(1.))
+                                    .text_size(rems(0.95))
                                     .line_height(line),
                             ),
                     )
@@ -328,66 +320,42 @@ impl Calc {
             .gap_2()
             .justify_between()
             .child(
-                self.palette
-                    .label(format!("Frankfurter  ·  {}", self.notes.rates.date())),
+                p.label(format!("Frankfurter  ·  {}", self.notes.rates.date()))
+                    .text_xs(),
             )
             .child(
-                self.button(
-                    "notes-refresh",
-                    self.tr(refresh),
-                    false,
-                    cx,
-                    |app, _, cx| app.refresh_rates(cx),
-                )
-                .rounded_none(),
+                self.button("notes-refresh", refresh, false, cx, |app, _, cx| {
+                    app.refresh_rates(cx)
+                })
+                .text_xs(),
             );
         column()
             .h_full()
             .w_full()
-            .gap_3()
+            .gap_2()
             .child(header)
             .child(
                 column()
                     .flex_1()
                     .min_h(px(180.))
-                    .border_t_2()
-                    .border_color(p.text)
                     .child(
                         row()
-                            .bg(p.bg)
+                            .bg(p.bar)
+                            .border_1()
+                            .border_b_0()
+                            .border_color(p.line)
+                            .rounded_t(px(14.))
                             .text_color(p.muted)
-                            .text_sm()
+                            .text_xs()
                             .px_3()
-                            .py_2()
+                            .py_1()
                             .justify_between()
-                            .child(self.tr("Notes and calculations"))
-                            .child(self.tr("Results")),
+                            .child("Notes and calculations")
+                            .child("Results"),
                     )
                     .child(sheet),
             )
             .child(footer)
             .into_any_element()
-    }
-}
-
-// Almanac sheet colors (sRGB), leaving the native high-contrast palette intact.
-fn sheet_palette(base: Palette) -> Palette {
-    if base == Palette::new(false, true) {
-        return base;
-    }
-    let [bg, panel, text, muted, accent, line] = if base == Palette::new(true, false) {
-        [0xe3ebf1, 0xf6f9fc, 0x0c1723, 0x47515c, 0x9b0064, 0xb6bfc8]
-    } else {
-        [0x0c131b, 0x141d26, 0xe7ecf0, 0x9aa3ab, 0xf57bb9, 0x2a343e]
-    }
-    .map(rgb);
-    Palette {
-        bg,
-        panel,
-        text,
-        muted,
-        accent,
-        line,
-        ..base
     }
 }

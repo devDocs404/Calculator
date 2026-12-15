@@ -15,7 +15,7 @@ if (-not $Version) {
 }
 if ($Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid version.' }
 $Directory = [IO.Path]::GetFullPath($Directory)
-$payloads = @(Get-RustCalcReleaseAssets $Version | Where-Object { $_ -cne 'SHA256SUMS' })
+$payloads = @(Get-CalculatorReleaseAssets $Version | Where-Object { $_ -cne 'SHA256SUMS' })
 $lines = foreach ($name in $payloads) {
     $path = Join-Path $Directory $name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing release payload: $name" }
@@ -23,4 +23,4 @@ $lines = foreach ($name in $payloads) {
 }
 # LF line endings: the manifest is read by sh, PowerShell and the updater alike.
 [IO.File]::WriteAllText((Join-Path $Directory 'SHA256SUMS'), (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
-Write-Host "Assembled SHA256SUMS for $($payloads.Count) payloads of RustCalc v$Version"
+Write-Host "Assembled SHA256SUMS for $($payloads.Count) payloads of Calculator v$Version"

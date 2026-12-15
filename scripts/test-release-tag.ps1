@@ -3,7 +3,7 @@
 param()
 $ErrorActionPreference = 'Stop'
 $verifier = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'verify-release-tag.ps1'))
-$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('rustcalc-tag-test-' + [guid]::NewGuid().ToString('N'))
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('calculator-tag-test-' + [guid]::NewGuid().ToString('N'))
 $originalLocation = (Get-Location).Path
 $script:passed = 0
 function Git-Checked {
@@ -28,7 +28,7 @@ try {
     Git-Checked init --bare --initial-branch=main $remote | Out-Null
     Git-Checked init --initial-branch=main $repository | Out-Null
     Set-Location -LiteralPath $repository
-    Git-Checked config user.name 'RustCalc tests'
+    Git-Checked config user.name 'Calculator tests'
     Git-Checked config user.email 'tests@example.invalid'
     Set-Content -LiteralPath Cargo.toml -Value @('[package]', 'name = "fixture"', 'version = "1.2.3"')
     Git-Checked add Cargo.toml
@@ -58,5 +58,5 @@ try {
     Set-Location -LiteralPath $originalLocation
     $resolved = [IO.Path]::GetFullPath($fixtureRoot)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and ([IO.Path]::GetFileName($resolved)).StartsWith('rustcalc-tag-test-') -and (Test-Path -LiteralPath $resolved)) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and ([IO.Path]::GetFileName($resolved)).StartsWith('calculator-tag-test-') -and (Test-Path -LiteralPath $resolved)) { Remove-Item -LiteralPath $resolved -Recurse -Force }
 }

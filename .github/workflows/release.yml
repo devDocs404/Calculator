@@ -8,7 +8,7 @@ jobs:
   checks:
     uses: ./.github/workflows/check.yml
   publish:
-    if: github.repository == 'ersinkoc/rustcalc'
+    if: github.repository == 'devDocs404/Calculator'
     needs: checks
     runs-on: windows-latest
     timeout-minutes: 10
@@ -26,7 +26,7 @@ jobs:
       - name: Download the exact packages tested on Windows, Linux and macOS
         uses: actions/download-artifact@v8
         with:
-          pattern: RustCalc-*
+          pattern: Calculator-*
           path: dist
           merge-multiple: true
       - name: Write one checksum manifest for every platform

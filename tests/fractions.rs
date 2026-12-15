@@ -2,8 +2,8 @@
 //! values (CHANGELOG "exact for exact results and within 15 digits for
 //! approximate ones", docs/USER_GUIDE.md "0.125 shows = 1/8").
 
+use calculator::engine::{Angle, Context, Value, fraction};
 use rust_decimal::Decimal;
-use rustcalc::engine::{Angle, Context, Value, fraction};
 use std::str::FromStr;
 
 fn exact(text: &str) -> Value {
@@ -11,7 +11,7 @@ fn exact(text: &str) -> Value {
 }
 
 fn value(expression: &str) -> Value {
-    rustcalc::engine::evaluate(
+    calculator::engine::evaluate(
         expression,
         Context {
             angle: Angle::Degrees,

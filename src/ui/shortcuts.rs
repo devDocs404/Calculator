@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Command {
     Page(Page),
+    ToggleCompact,
+    TogglePin,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -19,10 +21,10 @@ impl Command {
     pub const ALL: [Self; 13] = [
         Self::Page(Page::Calculator),
         Self::Page(Page::Converter),
-        Self::Page(Page::Programmer),
-        Self::Page(Page::Graph),
         Self::Page(Page::Formulas),
         Self::Page(Page::Notes),
+        Self::ToggleCompact,
+        Self::TogglePin,
         Self::ZoomIn,
         Self::ZoomOut,
         Self::ZoomReset,
@@ -35,6 +37,8 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::Page(page) => page.key(),
+            Self::ToggleCompact => "toggle_compact",
+            Self::TogglePin => "toggle_pin",
             Self::ZoomIn => "zoom_in",
             Self::ZoomOut => "zoom_out",
             Self::ZoomReset => "zoom_reset",
@@ -49,10 +53,10 @@ impl Command {
         match self {
             Self::Page(Page::Calculator) => "Calculator workspace",
             Self::Page(Page::Converter) => "Converter workspace",
-            Self::Page(Page::Programmer) => "Programmer workspace",
-            Self::Page(Page::Graph) => "Graph workspace",
             Self::Page(Page::Formulas) => "Formulas workspace",
             Self::Page(Page::Notes) => "Math notes",
+            Self::ToggleCompact => "Toggle compact mode",
+            Self::TogglePin => "Toggle always on top",
             Self::ZoomIn => "Enlarge the text",
             Self::ZoomOut => "Shrink the text",
             Self::ZoomReset => "Reset the text size",
@@ -67,10 +71,10 @@ impl Command {
         match self {
             Self::Page(Page::Calculator) => "Ctrl+1",
             Self::Page(Page::Converter) => "Ctrl+2",
-            Self::Page(Page::Programmer) => "Ctrl+3",
-            Self::Page(Page::Graph) => "Ctrl+4",
-            Self::Page(Page::Formulas) => "Ctrl+5",
-            Self::Page(Page::Notes) => "Ctrl+6",
+            Self::Page(Page::Formulas) => "Ctrl+3",
+            Self::Page(Page::Notes) => "Ctrl+4",
+            Self::ToggleCompact => "Ctrl+M",
+            Self::TogglePin => "Ctrl+T",
             Self::ZoomIn => "Ctrl+Plus",
             Self::ZoomOut => "Ctrl+Minus",
             Self::ZoomReset => "Ctrl+0",
@@ -192,6 +196,7 @@ impl Calc {
             } else if key == "delete" && m == gpui::Modifiers::default() {
                 assign(&mut self.notebook.shortcuts, command, None);
                 self.shortcut_capture = None;
+                self.dirty = true;
                 self.save();
             } else if !matches!(
                 key,
@@ -205,6 +210,7 @@ impl Calc {
             {
                 assign(&mut self.notebook.shortcuts, command, Some(&name));
                 self.shortcut_capture = None;
+                self.dirty = true;
                 self.save();
             }
             return true;
@@ -215,17 +221,28 @@ impl Calc {
         {
             match command {
                 Command::Page(page) => self.open_page(page, window, cx),
+                Command::ToggleCompact => self.toggle_compact(window, cx),
+                Command::TogglePin => self.toggle_always_on_top(window, cx),
                 Command::Settings => self.open_panel(Panel::Settings, window, cx),
                 Command::Help => self.open_panel(Panel::Help, window, cx),
-                Command::ZoomIn => self.notebook.step_zoom(1),
-                Command::ZoomOut => self.notebook.step_zoom(-1),
-                Command::ZoomReset => self.notebook.zoom = 1.,
+                Command::ZoomIn => {
+                    self.notebook.step_zoom(1);
+                    self.dirty = true;
+                }
+                Command::ZoomOut => {
+                    self.notebook.step_zoom(-1);
+                    self.dirty = true;
+                }
+                Command::ZoomReset => {
+                    self.notebook.zoom = 1.;
+                    self.dirty = true;
+                }
                 Command::SelectExpression => {
                     self.open_page(Page::Calculator, window, cx);
                     self.committed = None;
                     window.dispatch_action(Box::new(SelectAll), cx);
                 }
-                Command::CopyResult => self.copy_result(cx),
+                Command::CopyResult => self.copy_result(window, cx),
             }
             return true;
         }
@@ -247,41 +264,8 @@ impl Calc {
                 return true;
             }
             if self.page == Page::Calculator {
+                self.flash_key("clear", window, cx);
                 self.clear_expression(window, cx);
-                return true;
-            }
-        }
-        if self.panel == Panel::Workspace
-            && self.page == Page::Graph
-            && self.focus.is_focused(window)
-            && !m.control
-            && !m.platform
-            && !m.alt
-        {
-            match key {
-                "home" => {
-                    self.view = rustcalc::plot::Viewport::default();
-                    return true;
-                }
-                "=" | "+" => {
-                    self.zoom_graph(0.8);
-                    return true;
-                }
-                "-" => {
-                    self.zoom_graph(1.25);
-                    return true;
-                }
-                _ => {}
-            }
-            let pan = match key {
-                "left" => Some((-0.1, 0.)),
-                "right" => Some((0.1, 0.)),
-                "up" => Some((0., 0.1)),
-                "down" => Some((0., -0.1)),
-                _ => None,
-            };
-            if let Some((dx, dy)) = pan {
-                self.view.pan(dx, dy);
                 return true;
             }
         }
@@ -298,26 +282,81 @@ impl Calc {
         if (m.control || m.platform) && !m.shift && !m.alt && key == "v" && self.committed.is_some()
         {
             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                self.insert(text.lines().next().unwrap_or_default(), window, cx);
+                let first_line = text.lines().next().unwrap_or_default();
+                if super::calculator::is_allowed_calc_expression(first_line) {
+                    self.insert(first_line, window, cx);
+                }
             }
             return true;
         }
         if m.control || m.platform || m.alt {
             return false;
         }
-        if key == "enter" && !editor {
-            self.calculate(window, cx);
+        if matches!(key, "enter" | "return") {
+            self.flash_key("equals", window, cx);
+            if !editor {
+                self.calculate(window, cx);
+                return true;
+            }
+            return false;
+        }
+        if key == "backspace" {
+            self.flash_key("backspace", window, cx);
+            return false;
+        }
+        if key == "delete" {
+            self.flash_key("clear", window, cx);
+            self.clear_expression(window, cx);
             return true;
         }
         let text = keystroke
             .key_char
             .as_deref()
             .or_else(|| (key.len() == 1).then_some(key));
+        if let Some(t) = text
+            && !t.chars().any(char::is_control)
+            && !t.chars().all(super::calculator::is_allowed_calc_char)
+        {
+            return true;
+        }
+        let decimal = if self.notebook.numbers.comma() {
+            ","
+        } else {
+            "."
+        };
+        if let Some(mapped) = match text {
+            Some("0") => Some("0"),
+            Some("1") => Some("1"),
+            Some("2") => Some("2"),
+            Some("3") => Some("3"),
+            Some("4") => Some("4"),
+            Some("5") => Some("5"),
+            Some("6") => Some("6"),
+            Some("7") => Some("7"),
+            Some("8") => Some("8"),
+            Some("9") => Some("9"),
+            Some("+") => Some("+"),
+            Some("-" | "−") => Some("-"),
+            Some("*" | "×") => Some("*"),
+            Some("/" | "÷") => Some("/"),
+            Some("%") => Some("%"),
+            Some(".") => Some("."),
+            Some(",") if decimal == "," => Some(","),
+            Some("(") => Some("("),
+            Some(")") => Some(")"),
+            Some("^") => Some("^"),
+            Some("!") => Some("!"),
+            Some("π") => Some("pi"),
+            _ => None,
+        } {
+            self.flash_key(mapped, window, cx);
+        }
         if text == Some("=") {
             let expression = self.expression.read(cx).value();
             let comparison = expression.trim_end().ends_with(['<', '>', '!', '=']);
-            let assignment = rustcalc::model::check_variable_name(expression.trim()).is_ok();
+            let assignment = calculator::model::check_variable_name(expression.trim()).is_ok();
             if self.committed.is_some() || !(comparison || assignment) {
+                self.flash_key("equals", window, cx);
                 self.calculate(window, cx);
                 return true;
             }

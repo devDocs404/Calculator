@@ -37,7 +37,7 @@ pub fn validate_entries(entries: &[Entry]) -> Result<(), String> {
 pub fn encode(entries: &[Entry]) -> Result<Vec<u8>, String> {
     validate_entries(entries)?;
     let bytes = serde_json::to_vec_pretty(&Backup {
-        format: "rustcalc-history".into(),
+        format: "calculator-history".into(),
         version: 1,
         entries: entries.to_vec(),
     })
@@ -54,8 +54,8 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, String> {
     }
     let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
     let backup: Backup = serde_json::from_slice(bytes)
-        .map_err(|_| "This file is not a valid RustCalc history backup.".to_owned())?;
-    if backup.format != "rustcalc-history" || backup.version != 1 {
+        .map_err(|_| "This file is not a valid Calculator history backup.".to_owned())?;
+    if backup.format != "calculator-history" || backup.version != 1 {
         return Err("This history backup format or version is not supported.".into());
     }
     validate_entries(&backup.entries)?;

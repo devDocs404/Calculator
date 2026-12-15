@@ -2,18 +2,104 @@ use super::{
     app::{Calc, Panel},
     theme::*,
 };
-use gpui::{prelude::*, *};
-use gpui_component::input::Backspace;
-use rustcalc::{
+use calculator::{
     dates,
     engine::{self, Angle, Value},
-    history, i18n, model,
+    history, model,
 };
+use gpui::{prelude::*, *};
+use gpui_component::{input::Backspace, tooltip::Tooltip};
+
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyRole {
+    Digit,
+    Utility,
+    Operator,
+    Equals,
+    Sci,
+}
+
+#[derive(PartialEq, Eq)]
+struct PreviewKey {
+    input: SharedString,
+    committed: Option<String>,
+    angle: Angle,
+    answer: String,
+    answer_approx: bool,
+    memory: String,
+    memory_approx: bool,
+    vars_gen: u64,
+}
+
+#[derive(Default)]
+pub(super) struct PreviewCache {
+    key: Option<PreviewKey>,
+    pub last_valid: Option<Value>,
+    pub live_value: Option<Value>,
+    pub live_fraction: Option<String>,
+    pub live_error: Option<String>,
+}
+
+const ALLOWED_IDENTIFIERS: &[&str] = &[
+    "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln", "log", "exp", "abs",
+    "sqrt", "cbrt", "round", "floor", "ceil", "min", "max", "avg", "pi", "e", "ans", "mem",
+];
+
+pub(super) fn is_allowed_calc_char(c: char) -> bool {
+    c.is_ascii_digit()
+        || c == ' '
+        || c == '\u{A0}'
+        || matches!(
+            c,
+            '+' | '-'
+                | '*'
+                | '/'
+                | '%'
+                | '^'
+                | '!'
+                | '('
+                | ')'
+                | '.'
+                | ','
+                | '<'
+                | '>'
+                | '='
+                | ';'
+                | '×'
+                | '÷'
+                | '−'
+                | 'π'
+        )
+}
+
+pub(super) fn is_allowed_calc_expression(value: &str) -> bool {
+    if value.contains(['\r', '\n']) {
+        return false;
+    }
+    let mut token = String::new();
+    for c in value.chars() {
+        if c.is_ascii_alphabetic() {
+            token.push(c.to_ascii_lowercase());
+            continue;
+        }
+        if !token.is_empty() {
+            if !ALLOWED_IDENTIFIERS.contains(&token.as_str()) {
+                return false;
+            }
+            token.clear();
+        }
+        if !is_allowed_calc_char(c) {
+            return false;
+        }
+    }
+    token.is_empty() || ALLOWED_IDENTIFIERS.contains(&token.as_str())
+}
 
 /// The fraction line shown under the result: `"= 1/8"`, or `"= 5/3 = 1 2/3"`
-/// when the fraction has a whole part (docs/USER_GUIDE.md, the Turkish guide
-/// and CHANGELOG.md all state the mixed reading). The remainder is written
-/// positive so `-5/2` reads `-2 1/2`.
+/// when the fraction has a whole part. The remainder is written positive so
+/// `-5/2` reads `-2 1/2`.
 fn fraction_text(value: Value) -> Option<String> {
     let (numerator, denominator) = engine::fraction(value, 1000)?;
     let whole = numerator / denominator;
@@ -26,6 +112,66 @@ fn fraction_text(value: Value) -> Option<String> {
 }
 
 impl Calc {
+    pub fn sync_preview(&mut self, cx: &App) {
+        let input = self.expression.read(cx).value();
+        let key = PreviewKey {
+            input: input.clone(),
+            committed: self.committed.clone(),
+            angle: self.notebook.angle,
+            answer: self.notebook.answer.clone(),
+            answer_approx: self.notebook.answer_approximate,
+            memory: self.notebook.memory.clone(),
+            memory_approx: self.notebook.memory_approximate,
+            vars_gen: self.vars_gen,
+        };
+        if self.preview_cache.key.as_ref() == Some(&key) {
+            return;
+        }
+        let empty_or_committed =
+            self.committed.as_deref() == Some(input.as_ref()) || input.trim().is_empty();
+        if empty_or_committed {
+            let context = self.notebook.context();
+            let value = Value {
+                number: context.ans,
+                approximate: context.ans_approximate,
+            };
+            self.preview_cache.last_valid = Some(value);
+            self.preview_cache.live_value = Some(value);
+            self.preview_cache.live_fraction = fraction_text(value);
+            self.preview_cache.live_error = None;
+        } else {
+            match self.notebook.evaluate(&input) {
+                Ok((_, value)) => {
+                    self.preview_cache.last_valid = Some(value);
+                    self.preview_cache.live_value = Some(value);
+                    self.preview_cache.live_fraction = fraction_text(value);
+                    self.preview_cache.live_error = None;
+                }
+                Err(error) => {
+                    let trimmed = input.trim_end();
+                    let mid_typing = trimmed.ends_with([
+                        '+', '-', '*', '/', '^', '(', ';', '×', '÷', '−', '.', ',', '<', '>', '!',
+                        '=',
+                    ]) || error.message.starts_with("Expected ")
+                        || error.message.starts_with("Unclosed")
+                        || error.message.starts_with("Empty")
+                        || error.message.starts_with("Unexpected");
+                    if mid_typing {
+                        self.preview_cache.live_value = self.preview_cache.last_valid;
+                        self.preview_cache.live_fraction =
+                            self.preview_cache.last_valid.and_then(fraction_text);
+                        self.preview_cache.live_error = None;
+                    } else {
+                        self.preview_cache.live_value = None;
+                        self.preview_cache.live_fraction = None;
+                        self.preview_cache.live_error = Some(error.message);
+                    }
+                }
+            }
+        }
+        self.preview_cache.key = Some(key);
+    }
+
     pub fn preview(&self, cx: &App) -> Result<Value, engine::CalcError> {
         let input = self.expression.read(cx).value();
         if self.committed.as_deref() == Some(input.as_ref()) || input.trim().is_empty() {
@@ -38,19 +184,41 @@ impl Calc {
         self.notebook.evaluate(&input).map(|(_, value)| value)
     }
 
+    pub fn flash_key(&mut self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_key = Some(action);
+        self.active_key_gen = self.active_key_gen.wrapping_add(1);
+        let generation = self.active_key_gen;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(130))
+                .await;
+            let _ = this.update_in(cx, |app, _, cx| {
+                if app.active_key_gen == generation {
+                    app.active_key = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn calculate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.expression.read(cx).value();
         if input.trim().is_empty() || self.committed.as_deref() == Some(input.as_ref()) {
             return;
         }
         if let Err(error) = self.notebook.calculate(&input) {
-            self.notice = Some(error.message);
+            self.submitted_error = Some(error.message);
         } else {
+            self.submitted_error = None;
             let completed = model::complete_brackets(&input).into_owned();
             if completed != input.as_ref() {
                 Self::set(&self.expression, completed.clone(), window, cx);
             }
             self.committed = Some(completed);
+            self.vars_gen = self.vars_gen.wrapping_add(1);
+            self.dirty = true;
             self.save();
         }
         cx.notify();
@@ -66,6 +234,8 @@ impl Calc {
         let continuation = ["+", "-", "*", "/", "^", "%", "!", "^2", "×", "÷", "−"].contains(&text);
         let start = self.committed.take().is_some()
             || (old.is_empty() && !self.notebook.answer.is_empty() && continuation);
+        self.submitted_error = None;
+        self.dirty = true;
         self.expression.update(cx, |input, cx| {
             if start {
                 input.set_value(if continuation { "ans" } else { "" }, window, cx);
@@ -78,16 +248,35 @@ impl Calc {
 
     pub fn clear_expression(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.committed = None;
+        self.submitted_error = None;
+        self.preview_cache = PreviewCache::default();
+        self.dirty = true;
         Self::set(&self.expression, "", window, cx);
         self.focus_expression(window, cx);
     }
 
-    pub fn copy_result(&mut self, cx: &mut Context<Self>) {
-        if let Ok(value) = self.preview(cx) {
+    pub fn copy_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_preview(cx);
+        if let Some(value) = self.preview_cache.live_value {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.notebook.copy_text(&value.exact_text()),
             ));
-            self.notice = Some(self.tr("Result copied"));
+            self.copied_flash = true;
+            self.copied_gen = self.copied_gen.wrapping_add(1);
+            let generation = self.copied_gen;
+            cx.notify();
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1400))
+                    .await;
+                let _ = this.update_in(cx, |app, _, cx| {
+                    if app.copied_gen == generation {
+                        app.copied_flash = false;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
     }
 
@@ -100,6 +289,8 @@ impl Calc {
             "clear" => self.clear_expression(window, cx),
             "backspace" => {
                 self.committed = None;
+                self.submitted_error = None;
+                self.dirty = true;
                 self.focus_expression(window, cx);
                 window.dispatch_action(Box::new(Backspace), cx);
             }
@@ -113,6 +304,8 @@ impl Calc {
                 if !expression.is_empty() {
                     let prefix = if action == "negate" { "-" } else { "1/" };
                     self.committed = None;
+                    self.submitted_error = None;
+                    self.dirty = true;
                     Self::set(
                         &self.expression,
                         format!("{prefix}({expression})"),
@@ -133,7 +326,7 @@ impl Calc {
                         self.notebook.memory = value.exact_text();
                         self.notebook.memory_approximate = value.approximate;
                     } else if let Err(error) = self.notebook.memory_add(value, action == "M−") {
-                        self.notice = Some(error);
+                        self.submitted_error = Some(error);
                     }
                 }
             }
@@ -141,64 +334,248 @@ impl Calc {
         }
     }
 
-    pub fn calculator(
+    #[allow(clippy::too_many_arguments)]
+    fn calc_key(
         &self,
-        history_inline: bool,
-        compact: bool,
+        id: impl Into<ElementId>,
+        label: &'static str,
+        action: &'static str,
+        role: KeyRole,
+        tight: bool,
+        sci: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let p = self.palette;
-        let zoom = self.notebook.zoom();
-        let preview = self.preview(cx);
-        let result = preview
-            .as_ref()
-            .map(|value| {
-                format!(
-                    "{}{}",
-                    if value.approximate { "≈ " } else { "" },
-                    self.notebook.show(&value.text())
-                )
-            })
-            .unwrap_or_else(|_| "—".into());
-        let digits = result.chars().count();
-        let result_size: f32 = match digits {
-            0..=11 => 3.35,
-            12..=22 => 2.35,
-            _ => 1.55,
+        let active = self.active_key == Some(action);
+        let (bg, hover_bg, active_bg, fg, weight) = match role {
+            KeyRole::Equals => (
+                p.accent_strong,
+                p.accent_strong_hover,
+                p.accent_active,
+                p.accent_text,
+                FontWeight::BOLD,
+            ),
+            KeyRole::Operator => (
+                p.accent_fill,
+                p.accent_hover,
+                p.accent_active,
+                p.accent_text,
+                FontWeight::SEMIBOLD,
+            ),
+            KeyRole::Utility => (
+                p.key_util,
+                p.key_util_hover,
+                p.key_util_active,
+                if action == "clear" && p.high_contrast {
+                    p.danger
+                } else {
+                    p.text
+                },
+                FontWeight::SEMIBOLD,
+            ),
+            KeyRole::Digit => (
+                p.key_num,
+                p.key_num_hover,
+                p.key_num_active,
+                p.text,
+                FontWeight::SEMIBOLD,
+            ),
+            KeyRole::Sci => (
+                p.key_op,
+                p.key_hover,
+                p.key_active,
+                if matches!(action, "pi" | "e" | "ans") {
+                    p.text
+                } else {
+                    p.muted
+                },
+                FontWeight::MEDIUM,
+            ),
         };
-        let fraction = preview.as_ref().ok().copied().and_then(fraction_text);
-        let error = preview.err().map(|error| self.tr(error.message));
-        let decimal = if self.notebook.numbers.comma(self.notebook.language) {
+        let text_size = match role {
+            KeyRole::Operator | KeyRole::Equals => {
+                if sci && tight {
+                    1.2
+                } else if sci {
+                    1.35
+                } else if tight {
+                    1.45
+                } else {
+                    1.65
+                }
+            }
+            KeyRole::Digit => {
+                if sci && tight {
+                    1.05
+                } else if sci {
+                    1.2
+                } else if tight {
+                    1.3
+                } else {
+                    1.45
+                }
+            }
+            KeyRole::Utility => {
+                if sci && tight {
+                    0.98
+                } else if sci {
+                    1.1
+                } else if tight {
+                    1.15
+                } else {
+                    1.25
+                }
+            }
+            KeyRole::Sci => {
+                if tight {
+                    0.82
+                } else {
+                    0.88
+                }
+            }
+        };
+        let radius = if sci {
+            9.
+        } else if tight {
+            12.
+        } else {
+            14.
+        };
+        let needs_border = p.high_contrast || (p.light && role == KeyRole::Digit);
+        let active_ring = if matches!(role, KeyRole::Operator | KeyRole::Equals) {
+            p.accent_text
+        } else {
+            p.accent
+        };
+
+        div()
+            .id(id)
+            .debug_selector(move || action.to_owned())
+            .focusable()
+            .tab_stop(true)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .flex_1()
+            .h_full()
+            .min_w_0()
+            .min_h(px(28.))
+            .rounded(px(radius))
+            .bg(if active { active_bg } else { bg })
+            .text_color(fg)
+            .font_weight(weight)
+            .text_size(rems(text_size))
+            .when(active, |b| b.border_2().border_color(active_ring))
+            .when(!active, |b| {
+                b.border_1()
+                    .border_color(if needs_border { p.line } else { bg })
+            })
+            .hover(move |style| style.bg(if active { active_bg } else { hover_bg }))
+            .focus(move |style| style.border_color(p.accent))
+            .child(label)
+            .on_key_down(cx.listener(move |app, event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    app.dirty = true;
+                    app.flash_key(action, window, cx);
+                    app.calc_action(action, window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |app, _, window, cx| {
+                app.dirty = true;
+                app.flash_key(action, window, cx);
+                app.calc_action(action, window, cx);
+                cx.notify();
+            }))
+    }
+
+    pub fn calculator(&self, tight: bool, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let sci = self.notebook.scientific;
+        let active_error = self
+            .submitted_error
+            .as_ref()
+            .or(self.preview_cache.live_error.as_ref());
+        let (result, fraction) = if active_error.is_some() {
+            ("—".to_owned(), None)
+        } else if let Some(value) = self.preview_cache.live_value {
+            let text = format!(
+                "{}{}",
+                if value.approximate { "≈ " } else { "" },
+                self.notebook.show(&value.text())
+            );
+            (text, self.preview_cache.live_fraction.clone())
+        } else {
+            ("—".to_owned(), None)
+        };
+        let status_line: Option<(&str, Rgba)> = if let Some(err) = active_error {
+            Some((err.as_str(), p.danger))
+        } else {
+            fraction.as_deref().map(|f| (f, p.accent))
+        };
+        let digits = result.chars().count();
+        let result_size: f32 = match (tight, sci, digits) {
+            (true, true, 0..=11) => 2.1,
+            (true, true, 12..=20) => 1.55,
+            (true, true, _) => 1.2,
+            (true, false, 0..=11) => 2.65,
+            (true, false, 12..=20) => 1.9,
+            (true, false, _) => 1.35,
+            (false, true, 0..=11) => 2.45,
+            (false, true, 12..=20) => 1.8,
+            (false, true, _) => 1.3,
+            (false, false, 0..=11) => 3.15,
+            (false, false, 12..=20) => 2.2,
+            (false, false, _) => 1.5,
+        };
+        let decimal = if self.notebook.numbers.comma() {
             ","
         } else {
             "."
         };
-        let keypad = [
+        let keypad: [[(&'static str, &'static str, KeyRole); 4]; 5] = [
             [
-                ("AC", "clear"),
-                ("(", "("),
-                (")", ")"),
-                ("⌫", "backspace"),
-                ("÷", "/"),
-            ],
-            [("7", "7"), ("8", "8"), ("9", "9"), ("%", "%"), ("×", "*")],
-            [("4", "4"), ("5", "5"), ("6", "6"), ("x²", "^2"), ("−", "-")],
-            [
-                ("1", "1"),
-                ("2", "2"),
-                ("3", "3"),
-                ("√", "sqrt("),
-                ("+", "+"),
+                ("AC", "clear", KeyRole::Utility),
+                ("⌫", "backspace", KeyRole::Utility),
+                ("%", "%", KeyRole::Utility),
+                ("÷", "/", KeyRole::Operator),
             ],
             [
-                ("±", "negate"),
-                ("0", "0"),
-                (decimal, decimal),
-                ("ans", "ans"),
-                ("=", "equals"),
+                ("7", "7", KeyRole::Digit),
+                ("8", "8", KeyRole::Digit),
+                ("9", "9", KeyRole::Digit),
+                ("×", "*", KeyRole::Operator),
+            ],
+            [
+                ("4", "4", KeyRole::Digit),
+                ("5", "5", KeyRole::Digit),
+                ("6", "6", KeyRole::Digit),
+                ("−", "-", KeyRole::Operator),
+            ],
+            [
+                ("1", "1", KeyRole::Digit),
+                ("2", "2", KeyRole::Digit),
+                ("3", "3", KeyRole::Digit),
+                ("+", "+", KeyRole::Operator),
+            ],
+            [
+                ("±", "negate", KeyRole::Digit),
+                ("0", "0", KeyRole::Digit),
+                (decimal, decimal, KeyRole::Digit),
+                ("=", "equals", KeyRole::Equals),
             ],
         ];
-        let scientific = [
+        let scientific: [[(&'static str, &'static str); 5]; 4] = [
+            [
+                ("(", "("),
+                (")", ")"),
+                ("x²", "^2"),
+                ("√", "sqrt("),
+                ("ans", "ans"),
+            ],
             [
                 ("sin", "sin("),
                 ("cos", "cos("),
@@ -221,179 +598,284 @@ impl Calc {
                 ("1/x", "reciprocal"),
             ],
         ];
-        let key_rows = |rows: &[[(&'static str, &'static str); 5]],
-                        prefix: &'static str,
-                        cx: &mut Context<Self>| {
-            rows.iter()
-                .enumerate()
-                .map(|(i, keys)| {
-                    row()
-                        .gap_2()
-                        .children(keys.iter().enumerate().map(|(j, &(label, action))| {
-                            let primary = action == "equals";
-                            let number = label.as_bytes().first().is_some_and(u8::is_ascii_digit);
-                            self.button(
-                                (prefix, i * 5 + j),
-                                label,
-                                false,
-                                cx,
-                                move |app, window, cx| app.calc_action(action, window, cx),
-                            )
-                            .debug_selector(|| action.to_owned())
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(match (compact, prefix) {
-                                (true, "key") => 42.,
-                                (true, _) => 32.,
-                                (false, "key") => 52.,
-                                (false, _) => 39.,
-                            } * zoom))
-                            .when(compact, |b| b.py_1())
-                            .px_0()
-                            .text_size(rems(if prefix == "key" { 1.35 } else { 1. }))
-                            .when(!number, |b| b.text_color(p.accent))
-                            .when(primary, |b| {
-                                b.bg(p.accent)
-                                    .text_color(p.accent_text)
-                                    .font_weight(FontWeight::BOLD)
-                            })
-                        }))
-                })
-                .collect::<Vec<_>>()
+        let key_gap = if tight && sci {
+            4.
+        } else if sci {
+            5.
+        } else if tight {
+            6.
+        } else {
+            8.
         };
-        column()
-            .gap_4()
-            .when(compact, |c| c.gap_2())
-            .child(
-                row()
-                    .gap_2()
-                    .child(self.title("Calculator"))
-                    .child(div().flex_1())
-                    .when(!history_inline, |r| {
-                        r.child(self.button(
-                            "show-history",
-                            self.tr("History"),
-                            false,
+        let sci_rows = scientific
+            .iter()
+            .enumerate()
+            .map(|(i, keys)| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(key_gap))
+                    .children(keys.iter().enumerate().map(|(j, &(label, action))| {
+                        self.calc_key(
+                            ("scientific", i * 5 + j),
+                            label,
+                            action,
+                            KeyRole::Sci,
+                            tight,
+                            sci,
                             cx,
-                            |app, window, cx| app.open_panel(Panel::History, window, cx),
-                        ))
-                    }),
-            )
-            .child(
-                p.card()
-                    .p_4()
-                    .gap_3()
-                    .when(compact, |c| c.p_3().gap_2())
-                    .child(
-                        row()
-                            .gap_2()
-                            .child(p.label(self.tr("Expression")))
-                            .child(div().flex_1())
-                            .children([(Angle::Degrees, "DEG"), (Angle::Radians, "RAD")].map(
-                                |(angle, label)| {
-                                    self.button(
-                                        label,
-                                        label,
-                                        self.notebook.angle == angle,
-                                        cx,
-                                        move |app, window, cx| {
-                                            app.notebook.angle = angle;
-                                            app.focus_expression(window, cx);
-                                        },
-                                    )
-                                    .text_xs()
-                                    .py_1()
-                                    .px_2()
-                                },
-                            )),
-                    )
-                    .child(self.field(&self.expression).text_size(rems(1.48)).w_full())
-                    .child(
-                        row()
-                            .border_t_1()
-                            .border_color(p.line)
-                            .pt_3()
-                            .gap_2()
-                            .child(
-                                column()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_1()
-                                    .child(p.label(self.tr("Result")))
-                                    .child(
-                                        div()
-                                            .text_size(rems(if compact {
-                                                result_size.min(2.65)
-                                            } else {
-                                                result_size
-                                            }))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.accent)
-                                            .child(result),
-                                    )
-                                    .when_some(fraction, |c, value| c.child(p.label(value))),
-                            )
-                            .child(self.button(
-                                "copy-result",
-                                self.tr("Copy"),
-                                false,
-                                cx,
-                                |app, _, cx| app.copy_result(cx),
-                            )),
-                    )
-                    .when_some(error, |c, error| {
-                        c.child(div().text_sm().text_color(p.danger).child(error))
-                    }),
-            )
+                        )
+                    }))
+            })
+            .collect::<Vec<_>>();
+        let std_rows = keypad
+            .iter()
+            .enumerate()
+            .map(|(i, keys)| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(key_gap))
+                    .children(keys.iter().enumerate().map(|(j, &(label, action, role))| {
+                        self.calc_key(("key", i * 4 + j), label, action, role, tight, sci, cx)
+                    }))
+            })
+            .collect::<Vec<_>>();
+
+        let next_angle = match self.notebook.angle {
+            Angle::Degrees => Angle::Radians,
+            Angle::Radians => Angle::Degrees,
+        };
+        let angle_label = match self.notebook.angle {
+            Angle::Degrees => "DEG",
+            Angle::Radians => "RAD",
+        };
+        let display_zone = column()
+            .flex_shrink_0()
+            .px(px(2.))
+            .gap(px(if tight && sci { 1. } else { 3. }))
             .child(
                 row()
-                    .gap_2()
-                    .flex_wrap()
-                    .children(
-                        [("Standard", false), ("Scientific", true)].map(|(label, mode)| {
+                    .h(px(26.))
+                    .gap_1()
+                    .child(
+                        row()
+                            .p(px(2.))
+                            .gap(px(2.))
+                            .rounded(px(8.))
+                            .bg(p.bar)
+                            .children([("Std", false), ("Sci", true)].map(|(label, mode)| {
+                                let active = self.notebook.scientific == mode;
+                                self.control(
+                                    if mode { "Scientific" } else { "Standard" },
+                                    div()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .child(label),
+                                    active,
+                                    cx,
+                                    move |app, window, cx| {
+                                        app.notebook.scientific = mode;
+                                        app.focus_expression(window, cx);
+                                    },
+                                )
+                                .text_xs()
+                                .h(px(22.))
+                                .py_0()
+                                .px_2()
+                                .border_0()
+                                .rounded(px(6.))
+                                .bg(if active { p.key_num } else { p.bar })
+                                .text_color(if active {
+                                    p.text
+                                } else {
+                                    p.muted
+                                })
+                            })),
+                    )
+                    .when(sci, |r| {
+                        r.child(
                             self.button(
-                                label,
-                                self.tr(label),
-                                self.notebook.scientific == mode,
+                                angle_label,
+                                angle_label,
+                                false,
                                 cx,
                                 move |app, window, cx| {
-                                    app.notebook.scientific = mode;
+                                    app.notebook.angle = next_angle;
                                     app.focus_expression(window, cx);
                                 },
                             )
-                        }),
-                    )
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .h(px(22.))
+                            .py_0()
+                            .px_2()
+                            .border_0()
+                            .rounded(px(6.))
+                            .bg(p.bar)
+                            .text_color(p.accent),
+                        )
+                    })
+                    .when(!self.notebook.memory.is_empty(), |r| {
+                        r.child(
+                            div()
+                                .px_2()
+                                .h(px(22.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .bg(p.selected)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.accent)
+                                .child(format!(
+                                    "M {}",
+                                    self.notebook.show_value(
+                                        &self.notebook.memory,
+                                        self.notebook.memory_approximate
+                                    )
+                                )),
+                        )
+                    })
                     .child(div().flex_1())
-                    .children(["MC", "MR", "MS", "M+", "M−"].map(|label| {
-                        self.button(label, label, false, cx, move |app, window, cx| {
-                            app.calc_action(label, window, cx)
-                        })
-                        .text_xs()
-                        .px_2()
-                    })),
-            )
-            .when(self.notebook.scientific, |c| {
-                c.children(key_rows(&scientific, "scientific", cx))
-            })
-            .children(key_rows(&keypad, "key", cx))
-            .when(!self.notebook.memory.is_empty(), |c| {
-                c.child(p.label(format!(
-                        "M  {}",
-                        self.notebook
-                            .show_value(&self.notebook.memory, self.notebook.memory_approximate)
-                    )))
-            })
-            .when(!self.notebook.variables.is_empty(), |c| {
-                c.child(
-                    row()
-                        .gap_2()
-                        .flex_wrap()
-                        .children(self.notebook.variables.iter().map(|(name, value)| {
-                            let insert = name.clone();
-                            let remove = name.clone();
+                    .child(if self.copied_flash {
+                        self.control(
+                            "copy-result",
                             row()
                                 .gap_1()
-                                .child(self.button(
+                                .child(icon("check", p.accent).size(px(12.)))
+                                .child("Copied"),
+                            true,
+                            cx,
+                            |app, window, cx| app.copy_result(window, cx),
+                        )
+                        .h(px(24.))
+                        .px_2()
+                        .py_0()
+                        .border_0()
+                        .bg(p.selected)
+                        .text_color(p.accent)
+                        .text_xs()
+                        .rounded(px(6.))
+                    } else {
+                        self.control(
+                            "copy-result",
+                            icon("copy", p.muted).size(px(14.)),
+                            false,
+                            cx,
+                            |app, window, cx| app.copy_result(window, cx),
+                        )
+                        .size(px(24.))
+                        .p_0()
+                        .border_0()
+                        .bg(p.bg)
+                        .rounded(px(6.))
+                        .tooltip(|window, cx| Tooltip::new("Copy result").build(window, cx))
+                    }),
+            )
+            .child(
+                self.field(&self.expression)
+                    .text_size(rems(if tight { 0.98 } else { 1.08 }))
+                    .text_color(p.muted)
+                    .px_1()
+                    .w_full(),
+            )
+            .child(
+                column()
+                    .gap_0()
+                    .child(
+                        div()
+                            .id("result-display")
+                            .cursor_pointer()
+                            .w_full()
+                            .text_right()
+                            .text_size(rems(result_size))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .truncate()
+                            .child(result)
+                            .tooltip(|window, cx| Tooltip::new("Click to copy").build(window, cx))
+                            .on_click(cx.listener(|app, _, window, cx| {
+                                app.copy_result(window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .h(px(18.))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .overflow_hidden()
+                            .when_some(status_line, |c, (text, color)| {
+                                c.child(
+                                    div()
+                                        .w_full()
+                                        .text_right()
+                                        .text_xs()
+                                        .text_color(color)
+                                        .truncate()
+                                        .child(text.to_owned()),
+                                )
+                            }),
+                    ),
+            );
+
+        let memory_empty = self.notebook.memory.is_empty();
+        let memory_strip = row().flex_shrink_0().gap(px(4.)).w_full().children(
+            ["MC", "MR", "MS", "M+", "M−"].map(|label| {
+                let dim = memory_empty && matches!(label, "MC" | "MR");
+                self.button(label, label, false, cx, move |app, window, cx| {
+                    app.calc_action(label, window, cx)
+                })
+                .flex_1()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .h(px(if tight && sci { 20. } else { 24. }))
+                .p_0()
+                .border_0()
+                .rounded(px(6.))
+                .bg(p.bg)
+                .text_color(if dim { p.muted } else { p.text })
+            }),
+        );
+
+        column()
+            .size_full()
+            .min_h_0()
+            .gap(px(if tight && sci {
+                5.
+            } else if tight {
+                6.
+            } else {
+                8.
+            }))
+            .child(display_zone)
+            .child(memory_strip)
+            .child(
+                column()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(key_gap))
+                    .when(sci, |c| c.children(sci_rows))
+                    .children(std_rows),
+            )
+            .when(!self.notebook.variables.is_empty(), |c| {
+                c.child(row().flex_shrink_0().gap_1().flex_wrap().pt_1().children(
+                    self.notebook.variables.iter().map(|(name, value)| {
+                        let insert = name.clone();
+                        let remove = name.clone();
+                        row()
+                            .gap_0()
+                            .child(
+                                self.button(
                                     SharedString::from(format!("var-{name}")),
                                     format!(
                                         "{name} = {}",
@@ -402,25 +884,34 @@ impl Calc {
                                     false,
                                     cx,
                                     move |app, window, cx| app.insert(&insert, window, cx),
-                                ))
-                                .child(self.button(
+                                )
+                                .text_xs()
+                                .py_0(),
+                            )
+                            .child(
+                                self.button(
                                     SharedString::from(format!("remove-var-{name}")),
                                     "×",
                                     false,
                                     cx,
                                     move |app, _, _| {
                                         app.notebook.variables.remove(&remove);
+                                        app.vars_gen = app.vars_gen.wrapping_add(1);
                                     },
-                                ))
-                        })),
-                )
+                                )
+                                .text_xs()
+                                .py_0()
+                                .px_1(),
+                            )
+                    }),
+                ))
             })
             .into_any_element()
     }
 
     pub fn history(&self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let query = i18n::fold(&self.search.read(cx).value());
+        let query = model::fold(&self.search.read(cx).value());
         let offset = dates::local_offset_seconds();
         let today = dates::today();
         let mut previous = None;
@@ -428,7 +919,7 @@ impl Calc {
         for (index, entry) in self.notebook.entries.iter().enumerate().rev() {
             let result = self.notebook.show(&entry.result);
             if !query.is_empty()
-                && !i18n::fold(&format!("{} {} {result}", entry.expression, entry.result))
+                && !model::fold(&format!("{} {} {result}", entry.expression, entry.result))
                     .contains(&query)
             {
                 continue;
@@ -436,13 +927,10 @@ impl Calc {
             let day = dates::local_day(entry.timestamp, offset);
             if previous != Some(day) {
                 entries.push(
-                    p.label(super::history_display::day_heading(
-                        day,
-                        today,
-                        self.notebook.language,
-                    ))
-                    .pt_2()
-                    .into_any_element(),
+                    p.label(super::history_display::day_heading(day, today))
+                        .pt_1()
+                        .text_xs()
+                        .into_any_element(),
                 );
                 previous = Some(day);
             }
@@ -451,35 +939,55 @@ impl Calc {
             let angle = entry.angle;
             entries.push(
                 p.card()
-                    .p_2()
-                    .gap_2()
-                    .child(
-                        self.button(
-                            ("reuse", index),
-                            expression.clone(),
-                            false,
-                            cx,
-                            move |app, window, cx| {
-                                app.open_page(super::app::Page::Calculator, window, cx);
-                                app.committed = None;
-                                app.notebook.angle = angle;
-                                Self::set(&app.expression, expression.clone(), window, cx);
-                            },
-                        )
-                        .justify_start()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_sm(),
-                    )
+                    .p_3()
+                    .gap_1()
                     .child(
                         row()
                             .gap_2()
                             .child(
+                                self.button(
+                                    ("reuse", index),
+                                    expression.clone(),
+                                    false,
+                                    cx,
+                                    move |app, window, cx| {
+                                        app.open_page(super::app::Page::Calculator, window, cx);
+                                        app.committed = None;
+                                        app.submitted_error = None;
+                                        app.notebook.angle = angle;
+                                        Self::set(&app.expression, expression.clone(), window, cx);
+                                    },
+                                )
+                                .flex_1()
+                                .justify_start()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .border_0()
+                                .bg(p.panel)
+                                .px_1()
+                                .py_0()
+                                .text_xs()
+                                .text_color(p.muted),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child(super::history_display::time(entry.timestamp, offset)),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .gap_1()
+                            .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_color(p.accent)
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(rems(1.2))
+                                    .text_color(p.text)
+                                    .font_weight(FontWeight::BOLD)
+                                    .truncate()
                                     .child(format!(
                                         "{}{}",
                                         if entry.approximate { "≈ " } else { "" },
@@ -489,7 +997,7 @@ impl Calc {
                             .child(
                                 self.button(
                                     ("pin", index),
-                                    self.tr(if entry.pinned { "Unpin" } else { "Pin" }),
+                                    if entry.pinned { "Unpin" } else { "Pin" },
                                     entry.pinned,
                                     cx,
                                     move |app, _, _| {
@@ -499,13 +1007,13 @@ impl Calc {
                                     },
                                 )
                                 .text_xs()
-                                .px_1()
-                                .py_1(),
+                                .px_2()
+                                .py_0(),
                             )
                             .child(
                                 self.button(
                                     ("copy-entry", index),
-                                    self.tr("Copy"),
+                                    "Copy",
                                     false,
                                     cx,
                                     move |_, _, cx| {
@@ -515,8 +1023,8 @@ impl Calc {
                                     },
                                 )
                                 .text_xs()
-                                .px_1()
-                                .py_1(),
+                                .px_2()
+                                .py_0(),
                             )
                             .child(
                                 self.button(
@@ -529,14 +1037,9 @@ impl Calc {
                                     },
                                 )
                                 .text_xs()
-                                .px_1()
-                                .py_1(),
+                                .px_2()
+                                .py_0(),
                             ),
-                    )
-                    .child(
-                        p.label(super::history_display::time(entry.timestamp, offset))
-                            .text_xs()
-                            .text_color(p.muted),
                     )
                     .into_any_element(),
             );
@@ -548,49 +1051,64 @@ impl Calc {
                     .justify_between()
                     .gap_2()
                     .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.tr("History")),
+                        row()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("History"),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py(px(1.))
+                                    .rounded(px(6.))
+                                    .bg(p.bar)
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child(self.notebook.entries.len().to_string()),
+                            ),
                     )
                     .when(self.panel == Panel::History, |r| {
-                        r.child(self.button(
-                            "close-history",
-                            self.tr("Back"),
-                            false,
-                            cx,
-                            |app, window, cx| app.open_panel(Panel::History, window, cx),
-                        ))
+                        r.child(
+                            self.button("close-history", "Back", false, cx, |app, window, cx| {
+                                app.open_panel(Panel::History, window, cx)
+                            })
+                            .text_xs(),
+                        )
                     }),
             )
             .child(self.entry(&self.search))
             .child(
                 row()
-                    .gap_2()
+                    .gap_1()
                     .flex_wrap()
                     .children(
                         [
                             ("Import", HistoryFile::Import),
                             ("Backup", HistoryFile::Backup),
-                            ("Export CSV", HistoryFile::Csv),
+                            ("CSV", HistoryFile::Csv),
                         ]
                         .map(|(label, action)| {
-                            self.button(label, self.tr(label), false, cx, move |app, window, cx| {
+                            self.button(label, label, false, cx, move |app, window, cx| {
                                 app.history_file(action, window, cx)
                             })
                             .text_xs()
                             .px_2()
+                            .py_0()
                         }),
                     )
                     .when(self.notebook.can_undo_history(), |r| {
                         r.child(
-                            self.button("undo-history", self.tr("Undo"), false, cx, |app, _, _| {
+                            self.button("undo-history", "Undo", false, cx, |app, _, _| {
                                 if let Err(error) = app.notebook.undo_history() {
                                     app.notice = Some(error);
                                 }
                             })
                             .text_xs()
-                            .px_2(),
+                            .px_2()
+                            .py_0(),
                         )
                     })
                     .when(
@@ -599,17 +1117,17 @@ impl Calc {
                             r.child(
                                 self.button(
                                     "clear-history",
-                                    self.tr("Clear"),
+                                    "Clear",
                                     false,
                                     cx,
-                                    |app, window, cx| {
+                                    |_app, window, cx| {
                                         let prompt = window.prompt(
                                             PromptLevel::Warning,
-                                            &app.tr("Clear history?"),
-                                            Some(&app.tr("Pinned entries will stay.")),
+                                            "Clear history?",
+                                            Some("Pinned entries will stay."),
                                             &[
-                                                PromptButton::ok(app.tr("Clear")),
-                                                PromptButton::cancel(app.tr("Cancel")),
+                                                PromptButton::ok("Clear"),
+                                                PromptButton::cancel("Cancel"),
                                             ],
                                             cx,
                                         );
@@ -626,7 +1144,8 @@ impl Calc {
                                     },
                                 )
                                 .text_xs()
-                                .px_2(),
+                                .px_2()
+                                .py_0(),
                             )
                         },
                     ),
@@ -634,29 +1153,23 @@ impl Calc {
             .when_some(self.pending_history.as_ref(), |c, incoming| {
                 c.child(
                     p.card()
-                        .p_3()
+                        .p_2()
                         .gap_2()
-                        .child(format!(
-                            "{} ({})",
-                            self.tr("Import history"),
-                            incoming.len()
-                        ))
+                        .child(format!("Import history ({})", incoming.len()))
                         .child(
                             row()
                                 .gap_2()
                                 .child(self.button(
                                     "confirm-import",
-                                    self.tr("Import"),
+                                    "Import",
                                     true,
                                     cx,
                                     |app, _, _| {
                                         if let Some(entries) = app.pending_history.take() {
                                             match app.notebook.import_history(&entries) {
                                                 Ok(count) => {
-                                                    app.notice = Some(format!(
-                                                        "{} · {count}",
-                                                        app.tr("History imported")
-                                                    ))
+                                                    app.notice =
+                                                        Some(format!("History imported · {count}"))
                                                 }
                                                 Err(error) => app.notice = Some(error),
                                             }
@@ -665,7 +1178,7 @@ impl Calc {
                                 ))
                                 .child(self.button(
                                     "cancel-import",
-                                    self.tr("Cancel"),
+                                    "Cancel",
                                     false,
                                     cx,
                                     |app, _, _| app.pending_history = None,
@@ -675,12 +1188,12 @@ impl Calc {
             })
             .when(entries.is_empty(), |c| {
                 c.child(
-                    p.label(self.tr(if query.is_empty() {
+                    p.label(if query.is_empty() {
                         "No calculations yet"
                     } else {
                         "No matching calculations"
-                    }))
-                    .py_4(),
+                    })
+                    .py_3(),
                 )
             })
             .children(entries)
@@ -696,11 +1209,11 @@ impl Calc {
             HistoryFile::Backup => history::encode(&self.notebook.entries),
             HistoryFile::Csv => Ok(self.notebook.export_csv().into_bytes()),
         };
-        let title = self.tr(match action {
+        let title = match action {
             HistoryFile::Import => "Import history",
             HistoryFile::Backup => "Back up history",
             HistoryFile::Csv => "Export CSV",
-        });
+        };
         let task = cx.background_executor().spawn(async move {
             let output = output?;
             let dialog = rfd::FileDialog::new().set_title(title);
@@ -712,8 +1225,8 @@ impl Calc {
                     .transpose();
             }
             let (ext, name) = match action {
-                HistoryFile::Csv => ("csv", "rustcalc-history.csv"),
-                _ => ("json", "rustcalc-history.json"),
+                HistoryFile::Csv => ("csv", "calculator-history.csv"),
+                _ => ("json", "calculator-history.json"),
             };
             if let Some(path) = dialog
                 .add_filter(ext, &[ext])
@@ -748,23 +1261,37 @@ enum HistoryFile {
 
 #[cfg(test)]
 mod tests {
-    use super::fraction_text;
-    use rustcalc::engine::{Context, Value, evaluate};
+    use super::{fraction_text, is_allowed_calc_expression};
+    use calculator::engine::{Context, Value, evaluate};
+
+    #[test]
+    fn text_validator_blocks_words_and_allows_math_expressions() {
+        for valid in [
+            "",
+            "1250 * 12",
+            "sin(30)+ans",
+            "sqrt(144) + 8^2",
+            "3<=4",
+            "1e-5 + mem * pi",
+            "12.5%",
+        ] {
+            assert!(is_allowed_calc_expression(valid), "should allow {valid:?}");
+        }
+        for invalid in ["hello", "abc", "7+foo", "calculator", "x"] {
+            assert!(
+                !is_allowed_calc_expression(invalid),
+                "should reject {invalid:?}"
+            );
+        }
+    }
 
     fn value(expression: &str) -> Value {
         evaluate(expression, Context::default())
             .unwrap_or_else(|error| panic!("{expression}: {error}"))
     }
 
-    /// Contract: docs/USER_GUIDE.md “`0.125` shows `= 1/8`, `1/3` shows `= 1/3`
-    /// and `5/3` shows `= 5/3 = 1 2/3`”, the same promise in the Turkish guide
-    /// and in CHANGELOG.md, and the test that shipped with it before the 0.9.0
-    /// rewrite (`= -5/2 = -2 1/2`).
     #[test]
     fn an_improper_fraction_also_shows_its_whole_part() {
-        // Controls: a proper fraction, a non-terminating value and a whole
-        // number already behaved correctly, so a red run is about the whole
-        // part alone and not about the harness.
         assert_eq!(
             fraction_text(value("1/8")).as_deref(),
             Some("= 1/8"),

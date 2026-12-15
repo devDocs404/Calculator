@@ -2,23 +2,15 @@ use super::{
     app::{Calc, Field},
     theme::*,
 };
+use calculator::{
+    formulas::{self, Format, Formula, Kind},
+    model, numfmt,
+};
 use gpui::{prelude::*, *};
 use gpui_component::input::InputState;
-use rustcalc::{
-    formulas::{self, Format, Formula, Kind},
-    i18n, numfmt,
-};
 
 /// What clicking a result puts on the clipboard. `display` is the row's whole
-/// shown text and `unit` its translated suffix.
-///
-/// docs/FORMULAS.md: “Click a result to copy it. Money, percent and number
-/// results copy as plain numbers”, and CHANGELOG.md “copy as shown (988.86, not
-/// all 28 digits)” — the same digits the row shows, without the decoration. So
-/// the `%` sign (which the engine reads as dividing by 100), the `≈` marker, the
-/// thousands separators and the unit label stay on screen, exactly as
-/// `NumberStyle::copy` already leaves every other copy in the app plain. A date
-/// or weekday row is not a number, so it copies as shown.
+/// shown text and `unit` its suffix.
 fn copy_text(display: &str, unit: &str, format: Format) -> String {
     if matches!(format, Format::Date | Format::Weekday) {
         return display.to_owned();
@@ -116,69 +108,65 @@ impl Calc {
         self.notebook.formula_selected = Some(self.formula_id.clone());
     }
 
-    pub fn formulas(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub fn formulas(&self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
         if let Some(draft) = &self.draft_form {
             return self.formula_editor(draft, cx).into_any_element();
         }
         let p = self.palette;
-        let query = i18n::fold(&self.formula_search.read(cx).value());
+        let query = model::fold(&self.formula_search.read(cx).value());
         let library = formulas::builtins()
             .iter()
             .chain(&self.notebook.formulas)
             .filter(|f| {
-                let matches = |text: &str| i18n::fold(&self.tr(text)).contains(&query);
+                let matches = |text: &str| model::fold(text).contains(&query);
                 matches(&f.name) || matches(&f.category) || matches(&f.description)
             });
         column()
-            .gap_4()
+            .gap_3()
             .child(
                 row()
                     .gap_2()
                     .flex_wrap()
                     .child(self.title("Formulas"))
                     .child(div().flex_1())
-                    .child(self.button(
-                        "import-formulas",
-                        self.tr("Import"),
-                        false,
-                        cx,
-                        |app, window, cx| app.formula_file(false, window, cx),
-                    ))
+                    .child(
+                        self.button("import-formulas", "Import", false, cx, |app, window, cx| {
+                            app.formula_file(false, window, cx)
+                        })
+                        .text_xs(),
+                    )
                     .when(!self.notebook.formulas.is_empty(), |r| {
-                        r.child(self.button(
-                            "export-formulas",
-                            self.tr("Export"),
-                            false,
-                            cx,
-                            |app, window, cx| app.formula_file(true, window, cx),
-                        ))
+                        r.child(
+                            self.button(
+                                "export-formulas",
+                                "Export",
+                                false,
+                                cx,
+                                |app, window, cx| app.formula_file(true, window, cx),
+                            )
+                            .text_xs(),
+                        )
                     })
-                    .child(self.button(
-                        "new-formula",
-                        self.tr("+ New formula"),
-                        true,
-                        cx,
-                        |app, window, cx| {
-                            app.edit_formula(Formula::blank(app.notebook.language), window, cx);
-                        },
-                    )),
+                    .child(
+                        self.primary_button("new-formula", "+ New", cx, |app, window, cx| {
+                            app.edit_formula(Formula::blank(), window, cx);
+                        })
+                        .text_xs(),
+                    ),
             )
-            .child(
-                div()
-                    .max_w(px(400.))
-                    .child(self.entry(&self.formula_search)),
-            )
+            .child(self.entry(&self.formula_search))
             .child(
                 div()
                     .id("formula-library")
-                    .max_h(px(205.))
+                    .max_h(px(if narrow { 135. } else { 185. }))
                     .overflow_y_scroll()
-                    .child(row().gap_2().flex_wrap().children(library.map(|f| {
+                    .child(row().gap_1().flex_wrap().children(library.map(|f| {
                         let id = f.id.clone();
+                        let active = self.formula_id == id;
                         self.button(
                             SharedString::from(format!("pick-formula-{id}")),
-                            self.tr(&f.name),
-                            self.formula_id == id,
+                            f.name.clone(),
+                            active,
                             cx,
                             move |app, window, cx| {
                                 let values = app
@@ -191,6 +179,14 @@ impl Calc {
                                 app.reset_formula_inputs(window, cx);
                             },
                         )
+                        .text_xs()
+                        .px_2()
+                        .when(active, |b| {
+                            b.border_0()
+                                .bg(p.accent_fill)
+                                .text_color(p.accent_text)
+                                .font_weight(FontWeight::SEMIBOLD)
+                        })
                     }))),
             )
             .when_some(self.formula(), |c, formula| {
@@ -202,8 +198,8 @@ impl Calc {
                         .iter()
                         .map(|input| input.read(cx).value().to_string())
                         .collect::<Vec<_>>(),
-                    rustcalc::engine::Context {
-                        today: Some(rustcalc::dates::today()),
+                    calculator::engine::Context {
+                        today: Some(calculator::dates::today()),
                         ..self.notebook.context()
                     },
                 );
@@ -216,68 +212,95 @@ impl Calc {
                             .gap_2()
                             .flex_wrap()
                             .child(
-                                div()
+                                row()
                                     .flex_1()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.tr(&formula.name)),
+                                    .gap_2()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(formula.name.clone()),
+                                    )
+                                    .when(!formula.category.is_empty(), |r| {
+                                        r.child(
+                                            div()
+                                                .px_2()
+                                                .py(px(1.))
+                                                .rounded(px(6.))
+                                                .bg(p.bar)
+                                                .text_xs()
+                                                .text_color(p.muted)
+                                                .child(formula.category.clone()),
+                                        )
+                                    }),
                             )
-                            .child(self.button(
-                                "edit-formula",
-                                self.tr(if builtin { "Customize" } else { "Edit" }),
-                                false,
-                                cx,
-                                move |app, window, cx| {
-                                    if let Some(formula) = app.formula() {
-                                        let draft = if builtin {
-                                            formula.localized_copy(app.notebook.language)
-                                        } else {
-                                            formula.clone()
-                                        };
-                                        app.edit_formula(draft, window, cx);
-                                    }
-                                },
-                            ))
-                            .when(!builtin, |r| {
-                                r.child(self.button(
-                                    "delete-formula",
-                                    self.tr("Delete"),
+                            .child(
+                                self.button(
+                                    "edit-formula",
+                                    if builtin { "Customize" } else { "Edit" },
                                     false,
                                     cx,
-                                    |app, window, cx| {
-                                        let prompt = window.prompt(
-                                            PromptLevel::Warning,
-                                            &app.tr("Delete formula?"),
-                                            None,
-                                            &[
-                                                PromptButton::ok(app.tr("Delete")),
-                                                PromptButton::cancel(app.tr("Cancel")),
-                                            ],
-                                            cx,
-                                        );
-                                        let id = app.formula_id.clone();
-                                        cx.spawn_in(window, async move |this, cx| {
-                                            if prompt.await == Ok(0) {
-                                                let _ = this.update_in(cx, |app, window, cx| {
-                                                    app.notebook.formulas.retain(|f| f.id != id);
-                                                    app.formula_id
-                                                        .clone_from(&formulas::builtins()[0].id);
-                                                    app.reset_formula_inputs(window, cx);
-                                                    app.save();
-                                                    cx.notify();
-                                                });
-                                            }
-                                        })
-                                        .detach();
+                                    move |app, window, cx| {
+                                        if let Some(formula) = app.formula() {
+                                            let draft = if builtin {
+                                                formula.editable_copy()
+                                            } else {
+                                                formula.clone()
+                                            };
+                                            app.edit_formula(draft, window, cx);
+                                        }
                                     },
-                                ))
+                                )
+                                .text_xs(),
+                            )
+                            .when(!builtin, |r| {
+                                r.child(
+                                    self.button(
+                                        "delete-formula",
+                                        "Delete",
+                                        false,
+                                        cx,
+                                        |app, window, cx| {
+                                            let prompt = window.prompt(
+                                                PromptLevel::Warning,
+                                                "Delete formula?",
+                                                None,
+                                                &[
+                                                    PromptButton::ok("Delete"),
+                                                    PromptButton::cancel("Cancel"),
+                                                ],
+                                                cx,
+                                            );
+                                            let id = app.formula_id.clone();
+                                            cx.spawn_in(window, async move |this, cx| {
+                                                if prompt.await == Ok(0) {
+                                                    let _ =
+                                                        this.update_in(cx, |app, window, cx| {
+                                                            app.notebook
+                                                                .formulas
+                                                                .retain(|f| f.id != id);
+                                                            app.formula_id.clone_from(
+                                                                &formulas::builtins()[0].id,
+                                                            );
+                                                            app.reset_formula_inputs(window, cx);
+                                                            app.save();
+                                                            cx.notify();
+                                                        });
+                                                }
+                                            })
+                                            .detach();
+                                        },
+                                    )
+                                    .text_xs(),
+                                )
                             }),
                     )
                     .when(!formula.description.is_empty(), |c| {
-                        c.child(p.label(self.tr(&formula.description)))
+                        c.child(p.label(formula.description.clone()).text_xs())
                     })
                     .child(
-                        row().items_start().gap_3().flex_wrap().children(
+                        row().items_start().gap_2().flex_wrap().children(
                             formula
                                 .inputs
                                 .iter()
@@ -286,16 +309,13 @@ impl Calc {
                                 .map(|((field, input), evaluated)| {
                                     column()
                                         .flex_1()
-                                        .min_w(px(175.))
+                                        .min_w(px(if narrow { 130. } else { 160. }))
                                         .gap_1()
-                                        .child(p.label(self.tr(&field.label)))
+                                        .child(p.label(field.label.clone()).text_xs())
                                         .child(self.entry(input))
                                         .when_some(evaluated.err(), |c, error| {
                                             c.child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(p.danger)
-                                                    .child(self.tr(error)),
+                                                div().text_xs().text_color(p.danger).child(error),
                                             )
                                         })
                                 }),
@@ -304,52 +324,54 @@ impl Calc {
                     .children(formula.outputs.iter().zip(run.outputs).enumerate().map(
                         |(i, (output, result))| {
                             let value = result.and_then(|value| {
-                                formulas::format(
-                                    value,
-                                    output.format,
-                                    self.notebook.language,
-                                    self.notebook.numbers,
-                                )
+                                formulas::format(value, output.format, self.notebook.numbers)
                             });
                             let result = match value {
                                 Ok(value) => {
-                                    let unit = self.tr(&output.unit);
+                                    let unit = &output.unit;
                                     let text = if unit.is_empty() {
                                         value
                                     } else {
                                         format!("{value} {unit}")
                                     };
-                                    let copy = copy_text(&text, &unit, output.format);
+                                    let copy = copy_text(&text, unit, output.format);
                                     row()
                                         .gap_2()
                                         .child(
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .text_color(p.accent)
-                                                .text_size(rems(1.6))
+                                                .text_color(p.text)
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(rems(1.45))
+                                                .truncate()
                                                 .child(text),
                                         )
-                                        .child(self.button(
-                                            ("copy-formula", i),
-                                            self.tr("Copy"),
-                                            false,
-                                            cx,
-                                            move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    copy.clone(),
-                                                ));
-                                            },
-                                        ))
+                                        .child(
+                                            self.button(
+                                                ("copy-formula", i),
+                                                "Copy",
+                                                false,
+                                                cx,
+                                                move |_, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(copy.clone()),
+                                                    );
+                                                },
+                                            )
+                                            .text_xs()
+                                            .px_3(),
+                                        )
                                 }
-                                Err(error) => row().text_color(p.danger).child(self.tr(error)),
+                                Err(error) => row().text_color(p.danger).text_xs().child(error),
                             };
                             column()
                                 .gap_1()
-                                .border_t_1()
-                                .border_color(p.line)
-                                .pt_3()
-                                .child(p.label(self.tr(&output.label)))
+                                .rounded(px(10.))
+                                .bg(p.bar)
+                                .px_3()
+                                .py_2()
+                                .child(p.label(output.label.clone()).text_xs())
                                 .child(result)
                         },
                     ));
@@ -385,45 +407,43 @@ impl Calc {
 
     fn formula_editor(&self, draft: &DraftForm, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let field = |title, state| {
+        let field = |title: &'static str, state| {
             column()
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .child(p.label(self.tr(title)))
+                .child(p.label(title).text_xs())
                 .child(self.entry(state))
         };
         column()
-            .gap_4()
+            .gap_3()
             .child(
                 row()
                     .gap_2()
                     .child(self.title("Formula editor"))
                     .child(div().flex_1())
-                    .child(self.button(
-                        "cancel-draft",
-                        self.tr("Cancel"),
-                        false,
-                        cx,
-                        |app, _, _| app.draft_form = None,
-                    ))
-                    .child(self.button(
-                        "save-draft",
-                        self.tr("Save"),
-                        true,
-                        cx,
-                        |app, window, cx| app.save_formula(window, cx),
-                    )),
+                    .child(
+                        self.button("cancel-draft", "Cancel", false, cx, |app, _, _| {
+                            app.draft_form = None
+                        })
+                        .text_xs(),
+                    )
+                    .child(
+                        self.primary_button("save-draft", "Save", cx, |app, window, cx| {
+                            app.save_formula(window, cx)
+                        })
+                        .text_xs(),
+                    ),
             )
             .child(
                 p.card()
-                    .p_4()
-                    .gap_3()
+                    .p_3()
+                    .gap_2()
                     .child(field("Name", &draft.name))
                     .child(field("Category", &draft.category))
                     .child(field("Description", &draft.description)),
             )
-            .child(p.label(self.tr("Inputs")))
+            .child(p.label("Inputs"))
             .children(draft.inputs.iter().enumerate().map(|(i, input)| {
                 p.card()
                     .p_3()
@@ -439,58 +459,59 @@ impl Calc {
                             .gap_2()
                             .items_end()
                             .child(field("Default", &input.value))
-                            .child(self.button(
-                                ("kind", i),
-                                self.tr(if input.kind == Kind::Date {
-                                    "Date"
-                                } else {
-                                    "Number"
-                                }),
-                                false,
-                                cx,
-                                move |app, _, _| {
-                                    if let Some(draft) = &mut app.draft_form {
-                                        let kind = &mut draft.inputs[i].kind;
-                                        *kind = if *kind == Kind::Date {
-                                            Kind::Number
-                                        } else {
-                                            Kind::Date
-                                        };
-                                    }
-                                },
-                            ))
-                            .child(self.button(
-                                ("remove-input", i),
-                                "×",
-                                false,
-                                cx,
-                                move |app, _, _| {
-                                    if let Some(draft) = &mut app.draft_form {
-                                        draft.inputs.remove(i);
-                                    }
-                                },
-                            )),
+                            .child(
+                                self.button(
+                                    ("kind", i),
+                                    if input.kind == Kind::Date {
+                                        "Date"
+                                    } else {
+                                        "Number"
+                                    },
+                                    false,
+                                    cx,
+                                    move |app, _, _| {
+                                        if let Some(draft) = &mut app.draft_form {
+                                            let kind = &mut draft.inputs[i].kind;
+                                            *kind = if *kind == Kind::Date {
+                                                Kind::Number
+                                            } else {
+                                                Kind::Date
+                                            };
+                                        }
+                                    },
+                                )
+                                .text_xs(),
+                            )
+                            .child(
+                                self.button(
+                                    ("remove-input", i),
+                                    "×",
+                                    false,
+                                    cx,
+                                    move |app, _, _| {
+                                        if let Some(draft) = &mut app.draft_form {
+                                            draft.inputs.remove(i);
+                                        }
+                                    },
+                                )
+                                .text_xs(),
+                            ),
                     )
             }))
             .when(draft.inputs.len() < formulas::MAX_FIELDS, |c| {
                 c.child(
-                    self.button(
-                        "add-input",
-                        self.tr("+ Add input"),
-                        false,
-                        cx,
-                        |app, window, cx| {
-                            if let Some(draft) = &mut app.draft_form {
-                                draft
-                                    .inputs
-                                    .push(DraftInput::new(Default::default(), window, cx));
-                            }
-                        },
-                    )
+                    self.button("add-input", "+ Add input", false, cx, |app, window, cx| {
+                        if let Some(draft) = &mut app.draft_form {
+                            draft
+                                .inputs
+                                .push(DraftInput::new(Default::default(), window, cx));
+                        }
+                    })
+                    .text_xs()
                     .self_start(),
                 )
             })
-            .child(p.label(self.tr("Results")))
+            .child(p.label("Results"))
             .children(draft.outputs.iter().enumerate().map(|(i, output)| {
                 p.card()
                     .p_3()
@@ -509,11 +530,12 @@ impl Calc {
                     )
                     .child(
                         row()
-                            .gap_2()
+                            .gap_1()
+                            .flex_wrap()
                             .children(Format::ALL.map(|format| {
                                 self.button(
                                     ("format", i * Format::ALL.len() + format as usize),
-                                    self.tr(format.title()),
+                                    format.title(),
                                     output.format == format,
                                     cx,
                                     move |app, _, _| {
@@ -522,26 +544,30 @@ impl Calc {
                                         }
                                     },
                                 )
+                                .text_xs()
                             }))
                             .child(div().flex_1())
-                            .child(self.button(
-                                ("remove-output", i),
-                                "×",
-                                false,
-                                cx,
-                                move |app, _, _| {
-                                    if let Some(draft) = &mut app.draft_form {
-                                        draft.outputs.remove(i);
-                                    }
-                                },
-                            )),
+                            .child(
+                                self.button(
+                                    ("remove-output", i),
+                                    "×",
+                                    false,
+                                    cx,
+                                    move |app, _, _| {
+                                        if let Some(draft) = &mut app.draft_form {
+                                            draft.outputs.remove(i);
+                                        }
+                                    },
+                                )
+                                .text_xs(),
+                            ),
                     )
             }))
             .when(draft.outputs.len() < formulas::MAX_FIELDS, |c| {
                 c.child(
                     self.button(
                         "add-output",
-                        self.tr("+ Add result"),
+                        "+ Add result",
                         false,
                         cx,
                         |app, window, cx| {
@@ -554,6 +580,7 @@ impl Calc {
                             }
                         },
                     )
+                    .text_xs()
                     .self_start(),
                 )
             })
@@ -626,7 +653,7 @@ impl Calc {
         let task = cx.background_executor().spawn(async move {
             let dialog = rfd::FileDialog::new().add_filter("JSON", &["json"]);
             if export {
-                if let Some(path) = dialog.set_file_name("rustcalc-formulas.json").save_file() {
+                if let Some(path) = dialog.set_file_name("calculator-formulas.json").save_file() {
                     formulas::write_file(&path, &formulas)?;
                 }
                 return Ok(None);
@@ -664,13 +691,12 @@ impl Calc {
 #[cfg(test)]
 mod tests {
     use super::copy_text;
-    use rust_decimal::Decimal;
-    use rustcalc::{
+    use calculator::{
         engine::{self, Value},
         formulas::{self, Format},
-        i18n::Language,
-        numfmt::NumberStyle,
+        numfmt::{DecimalMark, NumberStyle},
     };
+    use rust_decimal::Decimal;
     use std::str::FromStr;
 
     fn value(expression: &str) -> Value {
@@ -678,20 +704,13 @@ mod tests {
             .unwrap_or_else(|error| panic!("{expression}: {error}"))
     }
 
-    /// The row's shown text, built by the production formatter.
-    fn shown(expression: &str, format: Format, language: Language) -> String {
-        formulas::format(value(expression), format, language, NumberStyle::default())
+    fn shown(expression: &str, format: Format) -> String {
+        formulas::format(value(expression), format, NumberStyle::default())
             .unwrap_or_else(|error| panic!("{expression}: {error}"))
     }
 
-    /// Contract: docs/FORMULAS.md “Click a result to copy it. Money, percent and
-    /// number results copy as plain numbers”, with CHANGELOG.md “copy as shown
-    /// (988.86, not all 28 digits)”.
     #[test]
     fn a_result_copies_a_plain_number() {
-        // Controls that also explain the harm: the percent sign is an operator
-        // and the marker is not a number, so what the row shows today does not
-        // paste back as the value the user just read.
         assert_eq!(
             engine::evaluate("12.5%", Default::default())
                 .unwrap_or_else(|error| panic!("12.5%: {error}"))
@@ -704,7 +723,7 @@ mod tests {
             "SETUP BROKEN: the marker is not a number"
         );
 
-        let percent = shown("12.5", Format::Percent, Language::English);
+        let percent = shown("12.5", Format::Percent);
         assert_eq!(
             percent, "12.5%",
             "SETUP BROKEN: the row shows a percent sign"
@@ -715,18 +734,22 @@ mod tests {
             "a percent result copies the number, not the sign"
         );
 
-        let turkish = shown("12.5", Format::Percent, Language::Turkish);
+        let comma_percent = formulas::format(
+            value("12.5"),
+            Format::Percent,
+            NumberStyle {
+                mark: DecimalMark::Comma,
+                ..NumberStyle::default()
+            },
+        )
+        .unwrap();
         assert_eq!(
-            turkish, "%12,5",
-            "SETUP BROKEN: Turkish puts the sign in front"
-        );
-        assert_eq!(
-            copy_text(&turkish, "", Format::Percent),
+            copy_text(&comma_percent, "", Format::Percent),
             "12,5",
             "the chosen decimal mark stays, the sign goes"
         );
 
-        let approximate = shown("1/3", Format::Number, Language::English);
+        let approximate = shown("1/3", Format::Number);
         assert_eq!(
             approximate, "≈ 0.3333333333",
             "SETUP BROKEN: an approximate result carries the marker"
@@ -737,7 +760,7 @@ mod tests {
             "the marker is not part of the copied number"
         );
 
-        let money = shown("1234.56", Format::Money, Language::English);
+        let money = shown("1234.56", Format::Money);
         assert_eq!(money, "1\u{A0}234.56", "SETUP BROKEN: money is grouped");
         assert_eq!(
             copy_text(&money, "", Format::Money),
@@ -751,8 +774,7 @@ mod tests {
             "the unit is a label, not part of the number"
         );
 
-        // Control: a date row is not a number, so it copies exactly what it shows.
-        let date = shown("date(2026;10;21)", Format::Date, Language::English);
+        let date = shown("date(2026;10;21)", Format::Date);
         assert_eq!(
             copy_text(&date, "", Format::Date),
             date,

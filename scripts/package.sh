@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packages a release build for Linux or macOS into dist/: the raw binary used by
 # install.sh and self-update, and a tar.gz with the binary, documentation and
-# installer scripts (plus RustCalc.app on macOS).
+# installer scripts (plus Calculator.app on macOS).
 #
 #   sh scripts/package.sh                       # binary from target/release
 #   sh scripts/package.sh x86_64-apple-darwin   # binary from target/<triple>/release
@@ -11,9 +11,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 version="$(sed -n 's/^version = "\([0-9.]*\)"/\1/p' "$root/Cargo.toml" | head -n 1)"
 triple="${1:-}"
 if [ -n "$triple" ]; then
-    binary="$root/target/$triple/release/rustcalc"
+    binary="$root/target/$triple/release/calculator"
 else
-    binary="$root/target/release/rustcalc"
+    binary="$root/target/release/calculator"
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
         Linux-aarch64) triple=aarch64-unknown-linux-gnu ;;
@@ -34,36 +34,36 @@ esac
 
 dist="$root/dist"
 mkdir -p "$dist"
-cp "$binary" "$dist/rustcalc-$platform"
-chmod 755 "$dist/rustcalc-$platform"
+cp "$binary" "$dist/calculator-$platform"
+chmod 755 "$dist/calculator-$platform"
 cp "$root/install.sh" "$root/uninstall.sh" "$dist/"
 
-stage="$(mktemp -d "${TMPDIR:-/tmp}/rustcalc-package-XXXXXX")"
+stage="$(mktemp -d "${TMPDIR:-/tmp}/calculator-package-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-folder="rustcalc-v$version-$platform"
+folder="calculator-v$version-$platform"
 mkdir -p "$stage/$folder"
-cp "$binary" "$stage/$folder/rustcalc"
+cp "$binary" "$stage/$folder/calculator"
 cp "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$root/install.sh" "$root/uninstall.sh" "$stage/$folder/"
 if [ "${platform%%-*}" = macos ]; then
     # A self-contained app for drag-and-drop installs; self-update replaces the
     # binary inside it.
-    app="$stage/$folder/RustCalc.app/Contents"
-    mkdir -p "$app/MacOS" "$app/Resources" "$stage/RustCalc.iconset"
-    cp "$binary" "$app/MacOS/rustcalc"
+    app="$stage/$folder/Calculator.app/Contents"
+    mkdir -p "$app/MacOS" "$app/Resources" "$stage/Calculator.iconset"
+    cp "$binary" "$app/MacOS/calculator"
     for size in 16 32 128 256 512; do
-        sips -z "$size" "$size" "$root/assets/rustcalc.png" --out "$stage/RustCalc.iconset/icon_${size}x${size}.png" >/dev/null
+        sips -z "$size" "$size" "$root/assets/calculator.png" --out "$stage/Calculator.iconset/icon_${size}x${size}.png" >/dev/null
         twice=$((size * 2))
-        sips -z "$twice" "$twice" "$root/assets/rustcalc.png" --out "$stage/RustCalc.iconset/icon_${size}x${size}@2x.png" >/dev/null
+        sips -z "$twice" "$twice" "$root/assets/calculator.png" --out "$stage/Calculator.iconset/icon_${size}x${size}@2x.png" >/dev/null
     done
-    iconutil -c icns "$stage/RustCalc.iconset" -o "$app/Resources/RustCalc.icns"
+    iconutil -c icns "$stage/Calculator.iconset" -o "$app/Resources/Calculator.icns"
     cat > "$app/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>RustCalc</string>
-<key>CFBundleIdentifier</key><string>io.github.ersinkoc.rustcalc</string>
-<key>CFBundleExecutable</key><string>rustcalc</string>
-<key>CFBundleIconFile</key><string>RustCalc</string>
+<key>CFBundleName</key><string>Calculator</string>
+<key>CFBundleIdentifier</key><string>io.github.ersinkoc.calculator</string>
+<key>CFBundleExecutable</key><string>calculator</string>
+<key>CFBundleIconFile</key><string>Calculator</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -71,4 +71,4 @@ if [ "${platform%%-*}" = macos ]; then
 EOF
 fi
 tar -C "$stage" -czf "$dist/$folder.tar.gz" "$folder"
-echo "Packaged RustCalc v$version for $platform in $dist"
+echo "Packaged Calculator v$version for $platform in $dist"

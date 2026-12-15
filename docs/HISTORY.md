@@ -10,7 +10,7 @@ Exports use a snapshot captured when the command is selected.
 
 ```json
 {
-  "format": "rustcalc-history",
+  "format": "calculator-history",
   "version": 1,
   "entries": [
     {

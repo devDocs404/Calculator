@@ -162,14 +162,10 @@ pub fn parse(text: &str) -> Option<i64> {
     from_ymd(year, u32::try_from(month).ok()?, u32::try_from(day).ok()?)
 }
 
-/// ISO order for English, day.month.year for Turkish.
-pub fn format(serial: i64, turkish: bool) -> String {
+/// ISO date formatting (`YYYY-MM-DD`).
+pub fn format(serial: i64) -> String {
     let (year, month, day) = to_ymd(serial);
-    if turkish {
-        format!("{day:02}.{month:02}.{year:04}")
-    } else {
-        format!("{year:04}-{month:02}-{day:02}")
-    }
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 pub const WEEKDAYS: [&str; 7] = [
@@ -394,8 +390,7 @@ mod tests {
             assert_eq!(parse(text), None, "{text}");
         }
         assert_eq!(parse("1.1.0001"), from_ymd(1, 1, 1));
-        assert_eq!(format(day.unwrap(), false), "2026-10-21");
-        assert_eq!(format(day.unwrap(), true), "21.10.2026");
+        assert_eq!(format(day.unwrap()), "2026-10-21");
         assert!(in_range(today()));
     }
 }

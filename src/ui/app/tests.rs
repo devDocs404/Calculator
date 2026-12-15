@@ -5,7 +5,7 @@ fn demo(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<Calc>) {
     cx.update(gpui_component::init);
     let mut entity = None;
     let window = cx.add_window(|window, cx| {
-        let view = cx.new(|cx| Calc::new(&["--demo".into()], window, cx));
+        let view = cx.new(|cx| Calc::new(&["--demo".into()], None, window, cx));
         entity = Some(view.clone());
         Root::new(view, window, cx)
     });
@@ -23,7 +23,7 @@ fn notes_edit_lines_and_switch_pages_without_committing(cx: &mut TestAppContext)
     } else {
         "ctrl"
     };
-    visual.simulate_keystrokes(&format!("{modifier}-6"));
+    visual.simulate_keystrokes(&format!("{modifier}-4"));
     visual.run_until_parked();
     visual.update(|w, cx| w.draw(cx).clear());
     let new_page = visual.debug_bounds("notes-new").unwrap();
@@ -140,7 +140,7 @@ fn notes_follow_the_caret_on_paste_and_keep_rates_when_offline(cx: &mut TestAppC
         assert_eq!(app.notebook.notes.texts[1], text);
         app.request_rates(cx, || {
             let json = r#"{"base":"EUR","date":"2100-01-01","rates":{"USD":1.25,"TRY":50}}"#;
-            Some((json.to_owned(), rustcalc::notes::Rates::parse(json)?))
+            Some((json.to_owned(), calculator::notes::Rates::parse(json)?))
         });
     });
     visual.run_until_parked();
@@ -170,25 +170,23 @@ fn all_calculator_keys_fit_the_minimum_window(cx: &mut TestAppContext) {
     let (window, view) = demo(cx);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     for viewport in [
-        size(px(1200.), px(1000.)),
+        size(px(860.), px(640.)),
+        size(px(420.), px(580.)),
+        size(px(380.), px(560.)),
         minimum_window_size(),
-        size(px(1200.), px(810.)),
     ] {
         for scientific in [false, true] {
             visual.simulate_resize(viewport);
             view.update(&mut visual, |app, cx| {
                 app.notebook.scientific = scientific;
-                app.notebook.language = rustcalc::i18n::Language::English;
                 cx.notify();
             });
             visual.run_until_parked();
             visual.update(|window, cx| {
                 window.draw(cx).clear();
             });
-            let keys =
-                "clear ( ) backspace / 7 8 9 % * 4 5 6 ^2 - 1 2 3 sqrt( + negate 0 . ans equals";
-            let scientific_keys =
-                "sin( cos( tan( ln( log( asin( acos( atan( exp( abs( pi e ^ ! reciprocal";
+            let keys = "clear backspace % / 7 8 9 * 4 5 6 - 1 2 3 + negate 0 . equals";
+            let scientific_keys = "( ) ^2 sqrt( ans sin( cos( tan( ln( log( asin( acos( atan( exp( abs( pi e ^ ! reciprocal";
             for key in keys
                 .split_whitespace()
                 .chain(scientific_keys.split_whitespace().filter(|_| scientific))
@@ -203,7 +201,32 @@ fn all_calculator_keys_fit_the_minimum_window(cx: &mut TestAppContext) {
                         && bounds.bottom() <= viewport.height,
                     "{key} is clipped: {bounds:?}, viewport={viewport:?}, scientific={scientific}"
                 );
-                assert!(bounds.size.width >= px(32.) && bounds.size.height >= px(32.));
+                assert!(bounds.size.width >= px(32.) && bounds.size.height >= px(28.));
+            }
+            let eq = visual.debug_bounds("equals").unwrap();
+            assert!(
+                viewport.height - eq.bottom() <= px(16.),
+                "dead space below equals at {viewport:?}, scientific={scientific}: bottom={:?}",
+                eq.bottom()
+            );
+            if viewport.width < px(740.) {
+                let clear = visual.debug_bounds("clear").unwrap();
+                let left_margin = f32::from(clear.left());
+                let right_margin = f32::from(viewport.width - eq.right());
+                assert!(
+                    (left_margin - right_margin).abs() <= 1.5,
+                    "asymmetric outer margins at {viewport:?}: left={left_margin}, right={right_margin}"
+                );
+                let widths: Vec<f32> = ["7", "8", "9", "*"]
+                    .into_iter()
+                    .map(|k| f32::from(visual.debug_bounds(k).unwrap().size.width))
+                    .collect();
+                for w in &widths[1..] {
+                    assert!(
+                        (w - widths[0]).abs() <= 1.5,
+                        "unequal key widths at {viewport:?}: {widths:?}"
+                    );
+                }
             }
         }
     }
@@ -263,19 +286,17 @@ fn shortcut_navigation_keeps_the_saved_notebook_and_returns_to_the_calculator(
     cx: &mut TestAppContext,
 ) {
     let (window, view) = demo(cx);
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
     for (key, page) in [
         ("2", Page::Converter),
-        ("3", Page::Programmer),
-        ("4", Page::Graph),
-        ("5", Page::Formulas),
-        ("6", Page::Notes),
+        ("3", Page::Formulas),
+        ("4", Page::Notes),
         ("1", Page::Calculator),
     ] {
-        let modifier = if cfg!(target_os = "macos") {
-            "cmd"
-        } else {
-            "ctrl"
-        };
         cx.simulate_keystrokes(window.into(), &format!("{modifier}-{key}"));
         view.read_with(cx, |app, _| {
             assert_eq!(app.page, page);
@@ -283,4 +304,71 @@ fn shortcut_navigation_keeps_the_saved_notebook_and_returns_to_the_calculator(
             assert_eq!(app.notebook.answer, "5040");
         });
     }
+    cx.simulate_keystrokes(window.into(), &format!("{modifier}-m"));
+    view.read_with(cx, |app, _| assert!(app.notebook.compact_mode));
+    cx.simulate_keystrokes(window.into(), &format!("{modifier}-t"));
+    view.read_with(cx, |app, _| assert!(app.notebook.always_on_top));
+}
+
+#[gpui::test]
+fn keyboard_blocks_arbitrary_text_and_highlights_pressed_key(cx: &mut TestAppContext) {
+    let (window, view) = demo(cx);
+    cx.simulate_keystrokes(window.into(), "h e l l o");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(
+            app.expression.read(cx).value().as_ref(),
+            "(2400 + 1800) * 1.2"
+        );
+    });
+    cx.simulate_keystrokes(window.into(), "7");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.expression.read(cx).value().as_ref(), "7");
+        assert_eq!(app.active_key, Some("7"));
+    });
+}
+
+#[gpui::test]
+fn incomplete_operator_holds_preview_without_shifting_layout(cx: &mut TestAppContext) {
+    let (window, view) = demo(cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_resize(minimum_window_size());
+    visual.simulate_keystrokes("escape 7");
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear());
+    let eq_before = visual.debug_bounds("equals").unwrap();
+
+    visual.simulate_keystrokes("/");
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear());
+    let eq_after = visual.debug_bounds("equals").unwrap();
+
+    assert_eq!(eq_before.bottom(), eq_after.bottom());
+    view.read_with(&visual, |app, _| {
+        assert_eq!(app.submitted_error, None);
+        assert_eq!(app.preview_cache.live_error, None);
+        assert_eq!(
+            app.preview_cache.live_value.map(|v| v.text()),
+            Some("7".to_owned())
+        );
+    });
+}
+
+#[gpui::test]
+fn fullscreen_studio_bounds_calculator_proportionally(cx: &mut TestAppContext) {
+    let (window, _view) = demo(cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let viewport = size(px(1440.), px(900.));
+    visual.simulate_resize(viewport);
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear());
+    let eq = visual.debug_bounds("equals").unwrap();
+    assert!(
+        eq.right() <= viewport.width && eq.bottom() <= viewport.height,
+        "clipped in fullscreen: {eq:?}"
+    );
+    assert!(
+        eq.size.width <= px(160.),
+        "equals key stretched too wide in fullscreen: {:?}",
+        eq.size.width
+    );
 }

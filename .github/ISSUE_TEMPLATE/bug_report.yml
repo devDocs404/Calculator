@@ -1,13 +1,13 @@
 name: Bug report
-description: Report a reproducible RustCalc problem
+description: Report a reproducible Calculator problem
 title: "bug: "
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
-      label: RustCalc version
-      description: Run rustcalc --version or open About & updates.
+      label: Calculator version
+      description: Run calculator --version or open Help & shortcuts.
     validations:
       required: true
   - type: input

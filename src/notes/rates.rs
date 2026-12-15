@@ -28,7 +28,7 @@ impl Rates {
     pub fn parse(json: &str) -> Option<Self> {
         let mut data: Self = serde_json::from_str(json).ok()?;
         if data.base != "EUR"
-            || dates::format(dates::parse(&data.date)?, false) != data.date
+            || dates::format(dates::parse(&data.date)?) != data.date
             || !data.rates.contains_key("USD")
             || !data.rates.contains_key("TRY")
             || data.rates.iter().any(|(code, rate)| {

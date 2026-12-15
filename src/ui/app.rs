@@ -1,57 +1,60 @@
 use super::{storage::Storage, theme::*};
+use calculator::{formulas, model::Notebook, units};
 use gpui::{prelude::*, *};
 use gpui_component::{
     Root, Theme,
     input::{Input, InputEvent, InputState},
+    tooltip::Tooltip,
 };
-use rustcalc::{formulas, i18n::Language, model::Notebook, plot, programmer, units};
 use std::{path::PathBuf, time::Duration};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Page {
     Calculator,
     Converter,
-    Programmer,
-    Graph,
     Formulas,
     Notes,
 }
 
 impl Page {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 4] = [
         Self::Calculator,
         Self::Converter,
-        Self::Programmer,
-        Self::Graph,
         Self::Formulas,
         Self::Notes,
     ];
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Calculator => "calculator",
             Self::Converter => "converter",
-            Self::Programmer => "programmer",
-            Self::Graph => "graph",
             Self::Formulas => "formulas",
             Self::Notes => "notes",
         }
     }
+
+    fn short_title(self) -> &'static str {
+        match self {
+            Self::Calculator => "Calc",
+            Self::Converter => "Units",
+            Self::Formulas => "Formulas",
+            Self::Notes => "Notes",
+        }
+    }
+
     fn title(self) -> &'static str {
         match self {
-            Self::Calculator => "Calculate",
+            Self::Calculator => "Calculator",
             Self::Converter => "Convert units",
-            Self::Programmer => "Programmer",
-            Self::Graph => "Plot a graph",
             Self::Formulas => "Formulas",
             Self::Notes => "Math notes",
         }
     }
+
     fn icon(self) -> &'static str {
         match self {
             Self::Calculator => "calculator",
             Self::Converter => "convert",
-            Self::Programmer => "binary",
-            Self::Graph => "graph",
             Self::Formulas => "formulas",
             Self::Notes => "notes",
         }
@@ -64,7 +67,6 @@ pub(super) enum Panel {
     History,
     Settings,
     Help,
-    Updates,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,9 +74,6 @@ pub(super) enum Field {
     Expression,
     Search,
     Convert,
-    Integer,
-    Operand,
-    Plot(usize),
     FormulaSearch,
     Formula(usize),
     Draft,
@@ -91,9 +90,6 @@ pub(super) struct Calc {
     pub expression: Entity<InputState>,
     pub search: Entity<InputState>,
     pub convert: Entity<InputState>,
-    pub integer: Entity<InputState>,
-    pub operand: Entity<InputState>,
-    pub plots: [Entity<InputState>; 3],
     pub formula_search: Entity<InputState>,
     pub formula_inputs: Vec<Entity<InputState>>,
     pub formula_values: std::collections::BTreeMap<String, Vec<String>>,
@@ -103,26 +99,33 @@ pub(super) struct Calc {
     pub notice: Option<String>,
     pub converter: [usize; 3],
     pub unit_menu: Option<usize>,
-    pub word: programmer::Word,
-    pub radix: u32,
-    pub op: programmer::Op,
-    pub view: plot::Viewport,
-    pub graph_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
-    pub graph_drag: Option<Point<Pixels>>,
-    pub show_roots: bool,
-    pub pending_history: Option<Vec<rustcalc::model::Entry>>,
+    pub pending_history: Option<Vec<calculator::model::Entry>>,
     pub file_busy: bool,
-    pub update: super::settings::Update,
-    pub isolated: bool,
+    pub dirty: bool,
+    pub copied_flash: bool,
+    pub copied_gen: u64,
+    pub active_key: Option<&'static str>,
+    pub active_key_gen: u64,
+    pub submitted_error: Option<String>,
+    pub vars_gen: u64,
+    pub preview_cache: super::calculator::PreviewCache,
+    last_chrome: Option<(bool, Rgba, Rgba, Rgba, bool)>,
     pub shortcut_capture: Option<super::shortcuts::Command>,
     pub screenshot: Option<PathBuf>,
 }
 
 struct Assets;
 
-fn minimum_window_size() -> Size<Pixels> {
-    // Client area in logical pixels, with room for either keypad at normal text size.
-    size(px(720.), px(720.))
+pub(super) fn minimum_window_size() -> Size<Pixels> {
+    size(px(340.), px(520.))
+}
+
+fn default_window_size(compact: bool) -> Size<Pixels> {
+    if compact {
+        size(px(340.), px(520.))
+    } else {
+        size(px(380.), px(560.))
+    }
 }
 
 impl AssetSource for Assets {
@@ -145,26 +148,33 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             }
         })
         .detach();
-        let compact = args.iter().any(|s| s == "--compact");
-        let size = if compact {
-            size(px(760.), px(760.))
+        let has_demo = args.iter().any(|s| s == "--demo");
+        let has_screenshot = args.iter().any(|s| s == "--screenshot");
+        let preloaded = if has_demo || has_screenshot {
+            None
         } else {
-            size(px(1200.), px(810.))
+            Some(Storage::open())
         };
-        let bounds = Bounds::centered(None, size, cx);
+        let initial_compact = args.iter().any(|s| s == "--compact")
+            || preloaded
+                .as_ref()
+                .is_some_and(|res| res.as_ref().is_ok_and(|(_, book)| book.compact_mode));
+        let preloaded = std::cell::Cell::new(preloaded);
+        let bounds = Bounds::centered(None, default_window_size(initial_compact), cx);
         let result = cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("RustCalc".into()),
+                    title: Some("Calculator".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(minimum_window_size()),
-                app_id: Some("rustcalc".into()),
+                app_id: Some("calculator".into()),
                 ..Default::default()
             },
             move |window, cx| {
-                let view = cx.new(|cx| Calc::new(&args, window, cx));
+                let initial_storage = preloaded.take();
+                let view = cx.new(|cx| Calc::new(&args, initial_storage, window, cx));
                 let weak_view = view.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
                     let _ = weak_view.update(cx, |app, _| app.save());
@@ -185,7 +195,12 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
 }
 
 impl Calc {
-    fn new(args: &[String], window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        args: &[String],
+        preloaded: Option<std::result::Result<(Storage, Notebook), String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let has = |flag: &str| args.iter().any(|arg| arg == flag);
         let arg = |flag: &str| {
             args.windows(2)
@@ -197,20 +212,19 @@ impl Calc {
         let (storage, mut notebook, notice) = if isolated {
             (None, Notebook::default(), None)
         } else {
-            match Storage::open() {
+            match preloaded.unwrap_or_else(Storage::open) {
                 Ok((store, book)) => (Some(store), book, None),
                 Err(error) => (
                     None,
                     Notebook::default(),
                     Some(format!(
-                        "{} {error}",
-                        "Saved data could not be read. The original app.ron was kept."
+                        "Saved data could not be read. The original app.ron was kept. {error}"
                     )),
                 ),
             }
         };
-        if let Some(code) = arg("--lang").and_then(|code| Language::parse(code).ok()) {
-            notebook.language = code;
+        if has("--compact") {
+            notebook.compact_mode = true;
         }
         if has("--light") || has("--high-contrast") {
             notebook.follow_system_theme = false;
@@ -247,45 +261,17 @@ impl Calc {
                     .is_some_and(|c| *from < c.units.len() && *to < c.units.len())
             })
             .unwrap_or([0, 0, 1]);
-        let word = programmer::Word {
-            bits: notebook
-                .programmer_bits
-                .filter(|b| programmer::SIZES.contains(b))
-                .unwrap_or(64),
-            signed: notebook.programmer_signed,
-        };
-        let plot_values = notebook
-            .plots
-            .clone()
-            .unwrap_or_else(|| ["sin(x)".into(), String::new(), String::new()]);
         let formula_id = notebook.formula_selected.clone().unwrap_or_default();
         let mut app = Self {
             expression: Self::input(
                 Field::Expression,
                 committed.as_deref().unwrap_or_default(),
-                "1250 * 12",
+                "",
                 window,
                 cx,
             ),
             search: Self::input(Field::Search, "", "Search history", window, cx),
             convert: Self::input(Field::Convert, "1", "Value", window, cx),
-            integer: Self::input(
-                Field::Integer,
-                if has("--demo") { "255" } else { "0" },
-                "Value",
-                window,
-                cx,
-            ),
-            operand: Self::input(Field::Operand, "1", "Value", window, cx),
-            plots: std::array::from_fn(|i| {
-                Self::input(
-                    Field::Plot(i),
-                    &plot_values[i],
-                    ["sin(x)", "cos(x)", "x/2"][i],
-                    window,
-                    cx,
-                )
-            }),
             formula_search: Self::input(Field::FormulaSearch, "", "Search formulas", window, cx),
             focus: cx.focus_handle(),
             notes: super::notes::Editor::new(&mut notebook, has("--demo"), window, cx),
@@ -297,7 +283,7 @@ impl Calc {
             } else {
                 Panel::Workspace
             },
-            palette: Palette::new(false, false),
+            palette: Palette::resolve(false, false, (0x00, 0x78, 0xd4)),
             formula_inputs: Vec::new(),
             formula_values: Default::default(),
             draft_form: None,
@@ -305,18 +291,18 @@ impl Calc {
             committed,
             notice,
             converter,
-            word,
             unit_menu: None,
-            radix: 10,
-            op: programmer::Op::And,
-            view: plot::Viewport::default(),
-            graph_bounds: Default::default(),
-            graph_drag: None,
-            show_roots: true,
             pending_history: None,
             file_busy: false,
-            update: super::settings::Update::Idle,
-            isolated,
+            dirty: false,
+            copied_flash: false,
+            copied_gen: 0,
+            active_key: None,
+            active_key_gen: 0,
+            submitted_error: None,
+            vars_gen: 0,
+            preview_cache: Default::default(),
+            last_chrome: None,
             shortcut_capture: None,
             screenshot,
         };
@@ -336,18 +322,30 @@ impl Calc {
             std::future::ready(())
         })
         .detach();
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this
-                    .update_in(cx, |app, window, cx| app.tick(window, cx))
-                    .is_err()
-                {
-                    break;
+        if app.screenshot.is_some() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                let _ = this.update_in(cx, |app, window, cx| {
+                    app.capture_screenshot(window, cx);
+                });
+            })
+            .detach();
+        } else {
+            cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                    if this
+                        .update_in(cx, |app, window, cx| app.tick(window, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
-            }
-        })
-        .detach();
+            })
+            .detach();
+        }
         app
     }
 
@@ -364,29 +362,27 @@ impl Calc {
             InputState::new(window, cx)
                 .default_value(value)
                 .placeholder(placeholder)
-                .validate(|value, _| !value.contains(['\r', '\n']))
+                .validate(move |value, _| {
+                    if field == Field::Expression {
+                        super::calculator::is_allowed_calc_expression(value)
+                    } else {
+                        !value.contains(['\r', '\n'])
+                    }
+                })
         });
         cx.subscribe_in(&entity, window, move |app, _, event, window, cx| {
             match event {
                 InputEvent::Change => {
-                    if let Field::Plot(i) = field {
-                        let plots = app
-                            .notebook
-                            .plots
-                            .get_or_insert_with(|| [String::new(), String::new(), String::new()]);
-                        *plots = app
-                            .plots
-                            .each_ref()
-                            .map(|state| state.read(cx).value().to_string());
-                        debug_assert!(i < plots.len());
-                    }
-                    if field == Field::Expression
-                        && app
+                    app.dirty = true;
+                    if field == Field::Expression {
+                        app.submitted_error = None;
+                        if app
                             .committed
                             .as_deref()
                             .is_some_and(|old| old != app.expression.read(cx).value().as_ref())
-                    {
-                        app.committed = None;
+                        {
+                            app.committed = None;
+                        }
                     }
                 }
                 InputEvent::PressEnter { .. }
@@ -395,11 +391,6 @@ impl Calc {
                         && app.panel == Panel::Workspace =>
                 {
                     app.calculate(window, cx)
-                }
-                InputEvent::PressEnter { .. }
-                    if matches!(field, Field::Integer | Field::Operand) =>
-                {
-                    app.apply_op(window, cx)
                 }
                 _ => {}
             }
@@ -423,8 +414,8 @@ impl Calc {
             .min_w_0()
             .border_1()
             .border_color(self.palette.line)
-            .rounded(px(8.))
-            .bg(self.palette.key)
+            .rounded(px(10.))
+            .bg(self.palette.bar)
             .child(self.field(state).w_full())
     }
 
@@ -444,10 +435,6 @@ impl Calc {
         });
     }
 
-    pub fn tr(&self, text: impl AsRef<str>) -> String {
-        self.notebook.language.text(text)
-    }
-
     pub fn button(
         &self,
         id: impl Into<ElementId>,
@@ -459,7 +446,108 @@ impl Calc {
         self.control(id, div().child(text.into()), selected, cx, on_click)
     }
 
-    fn control(
+    pub(super) fn icon_button(
+        &self,
+        id: impl Into<ElementId>,
+        glyph: &'static str,
+        tooltip_text: &'static str,
+        selected: bool,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let p = self.palette;
+        self.control(
+            id,
+            icon(glyph, if selected { p.accent } else { p.muted }),
+            selected,
+            cx,
+            on_click,
+        )
+        .size(px(26.))
+        .p_0()
+        .border_0()
+        .bg(if selected { p.selected } else { p.bar })
+        .rounded(px(7.))
+        .tooltip(move |window, cx| Tooltip::new(tooltip_text).build(window, cx))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn styled_control(
+        &self,
+        id: impl Into<ElementId>,
+        content: impl IntoElement,
+        bg: Rgba,
+        hover_bg: Rgba,
+        fg: Rgba,
+        border: Option<Rgba>,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let accent = self.palette.accent;
+        let on_click = std::rc::Rc::new(on_click);
+        let keyboard = on_click.clone();
+        row()
+            .id(id)
+            .focusable()
+            .tab_stop(true)
+            .gap_1()
+            .justify_center()
+            .cursor_pointer()
+            .px_2()
+            .py_1()
+            .rounded(px(9.))
+            .border_1()
+            .border_color(border.unwrap_or(bg))
+            .bg(bg)
+            .text_color(fg)
+            .hover(move |style| style.bg(hover_bg))
+            .focus(move |style| style.border_color(accent))
+            .child(content)
+            .on_key_down(cx.listener(move |app, event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    app.dirty = true;
+                    keyboard(app, window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |app, _, window, cx| {
+                app.dirty = true;
+                on_click(app, window, cx);
+                cx.notify();
+            }))
+    }
+
+    pub(super) fn primary_button(
+        &self,
+        id: impl Into<ElementId>,
+        text: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let p = self.palette;
+        self.styled_control(
+            id,
+            div().font_weight(FontWeight::SEMIBOLD).child(text.into()),
+            p.accent_fill,
+            p.accent_hover,
+            p.accent_text,
+            p.high_contrast.then_some(p.line),
+            cx,
+            on_click,
+        )
+    }
+
+    pub(super) fn section_heading(&self, text: &'static str) -> Div {
+        div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(self.palette.muted)
+            .child(text)
+    }
+
+    pub(super) fn control(
         &self,
         id: impl Into<ElementId>,
         content: impl IntoElement,
@@ -468,154 +556,157 @@ impl Calc {
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
         let p = self.palette;
-        let on_click = std::rc::Rc::new(on_click);
-        let keyboard = on_click.clone();
-        row()
-            .id(id)
-            .focusable()
-            .tab_stop(true)
-            .gap_2()
-            .justify_center()
-            .cursor_pointer()
-            .px_3()
-            .py_2()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(if selected { p.accent } else { p.line })
-            .bg(if selected { p.selected } else { p.key })
-            .text_color(if selected { p.accent } else { p.text })
-            .hover(move |style| style.opacity(0.86).border_color(p.muted))
-            .focus(move |style| style.border_color(p.accent))
-            .child(content)
-            .on_key_down(cx.listener(move |app, event: &KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    keyboard(app, window, cx);
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
-            .on_click(cx.listener(move |app, _, window, cx| {
-                on_click(app, window, cx);
-                cx.notify();
-            }))
+        let border = if selected {
+            Some(p.accent)
+        } else if p.light || p.high_contrast {
+            Some(p.line)
+        } else {
+            None
+        };
+        self.styled_control(
+            id,
+            content,
+            if selected { p.selected } else { p.key_op },
+            if selected { p.selected } else { p.key_hover },
+            if selected { p.accent } else { p.text },
+            border,
+            cx,
+            on_click,
+        )
     }
 
-    pub fn title(&self, title: &str) -> Div {
+    pub fn title(&self, title: &'static str) -> Div {
         div()
-            .text_size(px(29.))
+            .text_size(px(20.))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(self.tr(title))
+            .child(title)
     }
 
-    fn navigation(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+    fn top_bar(
+        &self,
+        show_labels: bool,
+        show_history: bool,
+        tight: bool,
+        fullscreen_studio: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = self.palette;
-        column()
-            .gap_2()
-            .h_full()
+        let compact = self.notebook.compact_mode;
+        let pinned = self.notebook.always_on_top;
+        row()
+            .h(px(if tight { 36. } else { 42. }))
+            .w_full()
             .flex_shrink_0()
-            .w(px(if narrow { 62. } else { 195. }))
-            .p_3()
-            .bg(p.rail)
-            .border_r_1()
-            .border_color(p.line)
+            .px(px(if fullscreen_studio {
+                24.
+            } else if tight {
+                10.
+            } else {
+                12.
+            }))
+            .bg(p.bg)
             .child(
                 row()
-                    .gap_2()
-                    .h(px(42.))
-                    .pl(px(if narrow { 1. } else { 5. }))
+                    .w_full()
+                    .when(fullscreen_studio, |r| r.max_w(px(940.)).mx_auto())
+                    .gap_1()
                     .child(
                         row()
-                            .justify_center()
-                            .size(px(32.))
+                            .gap(px(2.))
+                            .p(px(2.))
                             .rounded(px(9.))
-                            .bg(p.accent)
-                            .child(icon("calculator", p.accent_text).size(px(22.))),
+                            .bg(p.bar)
+                            .children(Page::ALL.map(|page| {
+                                let active = self.page == page && self.panel == Panel::Workspace;
+                                let tip = page.title();
+                                self.control(
+                                    page.key(),
+                                    row()
+                                        .gap_1()
+                                        .child(icon(
+                                            page.icon(),
+                                            if active { p.accent } else { p.muted },
+                                        ))
+                                        .when(show_labels, |r| {
+                                            r.child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(page.short_title()),
+                                            )
+                                        }),
+                                    active,
+                                    cx,
+                                    move |app, window, cx| app.open_page(page, window, cx),
+                                )
+                                .h(px(26.))
+                                .px(px(if show_labels { 8. } else { 6. }))
+                                .border_0()
+                                .rounded(px(7.))
+                                .bg(if active { p.selected } else { p.bar })
+                                .when(!show_labels, |b| {
+                                    b.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                                })
+                            })),
                     )
-                    .when(!narrow, |r| {
-                        r.child(
-                            div()
-                                .font_weight(FontWeight::BOLD)
-                                .text_lg()
-                                .child("RustCalc"),
-                        )
-                    }),
-            )
-            .child(column().gap_2().mt_4().children(Page::ALL.map(|page| {
-                let active = self.page == page && self.panel == Panel::Workspace;
-                let title = self.tr(page.title());
-                let tooltip = title.clone();
-                self.control(
-                    page.key(),
-                    row()
-                        .gap_3()
-                        .child(icon(page.icon(), if active { p.accent } else { p.muted }))
-                        .when(!narrow, |r| r.child(title)),
-                    active,
-                    cx,
-                    move |app, window, cx| app.open_page(page, window, cx),
-                )
-                .when(!narrow, |b| b.justify_start())
-                .when(narrow, |b| {
-                    b.tooltip(move |window, cx| {
-                        gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                    })
-                })
-            })))
-            .child(div().flex_1())
-            .children(
-                [
-                    (Panel::Updates, "updates", "Updates"),
-                    (Panel::Help, "help", "Help"),
-                    (Panel::Settings, "settings", "Settings"),
-                ]
-                .map(|(panel, glyph, title)| {
-                    let active = self.panel == panel;
-                    let title = self.tr(title);
-                    let tooltip = title.clone();
-                    self.control(
-                        glyph,
+                    .child(div().flex_1())
+                    .child(
                         row()
-                            .gap_3()
-                            .child(icon(glyph, if active { p.accent } else { p.muted }))
-                            .when(!narrow, |r| r.child(title)),
-                        active,
-                        cx,
-                        move |app, window, cx| app.open_panel(panel, window, cx),
-                    )
-                    .when(!narrow, |b| b.justify_start())
-                    .when(narrow, |b| {
-                        b.tooltip(move |window, cx| {
-                            gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                        })
-                    })
-                }),
+                            .gap(px(2.))
+                            .p(px(2.))
+                            .rounded(px(9.))
+                            .bg(p.bar)
+                            .when(show_history, |r| {
+                                r.child(self.icon_button(
+                                    "show-history",
+                                    "history",
+                                    "History",
+                                    self.panel == Panel::History,
+                                    cx,
+                                    |app, window, cx| app.open_panel(Panel::History, window, cx),
+                                ))
+                            })
+                            .child(self.icon_button(
+                                "toggle-pin",
+                                "pin",
+                                if pinned {
+                                    "Unpin window (Ctrl+T)"
+                                } else {
+                                    "Keep on top (Ctrl+T)"
+                                },
+                                pinned,
+                                cx,
+                                |app, window, cx| app.toggle_always_on_top(window, cx),
+                            ))
+                            .child(self.icon_button(
+                                "toggle-compact",
+                                if compact { "expand" } else { "compact" },
+                                if compact {
+                                    "Standard size (Ctrl+M)"
+                                } else {
+                                    "Compact mode (Ctrl+M)"
+                                },
+                                compact,
+                                cx,
+                                |app, window, cx| app.toggle_compact(window, cx),
+                            ))
+                            .child(self.icon_button(
+                                "settings",
+                                "settings",
+                                "Settings (Ctrl+,)",
+                                self.panel == Panel::Settings,
+                                cx,
+                                |app, window, cx| app.open_panel(Panel::Settings, window, cx),
+                            )),
+                    ),
             )
-            .child(self.button(
-                "language",
-                if self.notebook.language == Language::English {
-                    "EN"
-                } else {
-                    "TR"
-                },
-                false,
-                cx,
-                |app, window, cx| {
-                    app.notebook.language = if app.notebook.language == Language::English {
-                        Language::Turkish
-                    } else {
-                        Language::English
-                    };
-                    app.update_placeholders(window, cx);
-                    app.save();
-                },
-            ))
     }
 
     pub fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
         self.notebook.workspace = page.key().into();
         self.panel = Panel::Workspace;
+        self.dirty = true;
         self.focus_page(window, cx);
         self.save();
     }
@@ -630,12 +721,38 @@ impl Calc {
         self.focus_page(window, cx);
     }
 
+    pub fn toggle_compact(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notebook.compact_mode = !self.notebook.compact_mode;
+        if self.notebook.compact_mode {
+            self.page = Page::Calculator;
+            self.notebook.workspace = Page::Calculator.key().into();
+            self.panel = Panel::Workspace;
+        }
+        let target = if self.notebook.compact_mode {
+            size(px(340.), px(520.))
+        } else {
+            size(px(380.), px(560.))
+        };
+        window.resize(target);
+        self.dirty = true;
+        self.focus_page(window, cx);
+        self.save();
+        cx.notify();
+    }
+
+    pub fn toggle_always_on_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notebook.always_on_top = !self.notebook.always_on_top;
+        self.apply_chrome(window);
+        self.dirty = true;
+        self.save();
+        cx.notify();
+    }
+
     fn focus_page(&self, window: &mut Window, cx: &mut App) {
         let state = match (self.panel, self.page) {
             (Panel::Workspace, Page::Calculator) => Some(&self.expression),
             (Panel::Workspace, Page::Converter) => Some(&self.convert),
             (Panel::Workspace, Page::Notes) => Some(&self.notes.input),
-            (Panel::Workspace, Page::Programmer) => Some(&self.integer),
             (Panel::History, _) => Some(&self.search),
             _ => None,
         };
@@ -646,25 +763,14 @@ impl Calc {
         }
     }
 
-    fn update_placeholders(&self, window: &mut Window, cx: &mut App) {
-        for (state, text) in [
-            (&self.search, "Search history"),
-            (&self.formula_search, "Search formulas"),
-            (&self.convert, "Value"),
-            (&self.integer, "Value"),
-            (&self.operand, "Value"),
-        ] {
-            let value = self.tr(text);
-            state.update(cx, |state, cx| state.set_placeholder(value, window, cx));
-        }
-    }
-
     fn palette_for(&self, window: &Window) -> Palette {
         let light = if self.notebook.follow_system_theme {
-            matches!(
-                window.appearance(),
-                WindowAppearance::Light | WindowAppearance::VibrantLight
-            )
+            super::system_uses_light_theme().unwrap_or_else(|| {
+                matches!(
+                    window.appearance(),
+                    WindowAppearance::Light | WindowAppearance::VibrantLight
+                )
+            })
         } else {
             self.notebook.light
         };
@@ -673,7 +779,35 @@ impl Calc {
         } else {
             self.notebook.high_contrast
         };
-        Palette::new(light, high)
+        let accent = self
+            .notebook
+            .accent
+            .rgb()
+            .or_else(super::system_accent_rgb)
+            .unwrap_or((0x00, 0x78, 0xd4));
+        Palette::resolve(light, high, accent)
+    }
+
+    fn apply_chrome(&mut self, window: &Window) {
+        let next = (
+            !self.palette.light,
+            self.palette.bg,
+            self.palette.text,
+            self.palette.line,
+            self.notebook.always_on_top,
+        );
+        if self.last_chrome == Some(next) {
+            return;
+        }
+        self.last_chrome = Some(next);
+        super::apply_window_chrome(
+            window,
+            !self.palette.light,
+            self.palette.bg,
+            self.palette.text,
+            self.palette.line,
+            self.notebook.always_on_top,
+        );
     }
 
     pub fn update_palette(&mut self, window: &mut Window, cx: &mut App) {
@@ -683,115 +817,208 @@ impl Calc {
         theme.colors.muted_foreground = self.palette.muted.into();
         theme.colors.caret = self.palette.accent.into();
         theme.colors.selection = self.palette.selected.into();
-        self.update_placeholders(window, cx);
+        self.apply_chrome(window);
     }
 
     pub fn save(&mut self) {
-        if let Some(storage) = &mut self.storage
-            && let Err(error) = storage.save(&self.notebook)
-        {
-            self.notice = Some(error);
+        if let Some(storage) = &mut self.storage {
+            match storage.save(&self.notebook) {
+                Ok(()) => self.dirty = false,
+                Err(error) => self.notice = Some(error),
+            }
+        } else {
+            self.dirty = false;
         }
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save();
-        if self.notebook.follow_system_theme && self.palette != self.palette_for(window) {
+        if self.dirty {
+            self.save();
+        }
+        if (self.notebook.follow_system_theme
+            || self.notebook.accent == calculator::model::AccentChoice::System)
+            && self.palette != self.palette_for(window)
+        {
             self.update_palette(window, cx);
             cx.notify();
         }
-        self.auto_update(window, cx);
-        self.capture_screenshot(window, cx);
     }
 }
 
 impl Render for Calc {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_preview(cx);
         let p = self.palette;
-        let width = f32::from(window.viewport_size().width);
+        let viewport = window.viewport_size();
+        let width = f32::from(viewport.width);
+        let height = f32::from(viewport.height);
         let zoom = self.notebook.zoom();
-        let narrow = width < 910. * zoom;
-        let history_inline = width >= 1040. * zoom;
-        let compact_calculator = window.viewport_size().height
-            < px(if self.notebook.scientific { 950. } else { 750. } * zoom);
-        window.set_rem_size(px(15. * zoom));
+        let tight = self.notebook.compact_mode || width < 400. * zoom || height < 560. * zoom;
+        let show_labels = width >= 470. * zoom && !self.notebook.compact_mode;
+        let history_inline = width >= 740. * zoom && !self.notebook.compact_mode;
+        let fullscreen_studio = !self.notebook.compact_mode
+            && (width >= 1040. * zoom || (width >= 740. * zoom && height >= 780. * zoom));
+        let is_calc = self.panel == Panel::Workspace && self.page == Page::Calculator;
+        let is_notes = self.panel == Panel::Workspace && self.page == Page::Notes;
+        window.set_rem_size(px(14. * zoom));
         let workspace = match self.panel {
             Panel::Workspace => match self.page {
-                Page::Calculator => self.calculator(history_inline, compact_calculator, cx),
+                Page::Calculator => self.calculator(tight, cx),
                 Page::Converter => self.converter(cx),
-                Page::Programmer => self.programmer(cx),
-                Page::Graph => self.graph(cx),
-                Page::Formulas => self.formulas(cx),
+                Page::Formulas => self.formulas(width < 560. * zoom, cx),
                 Page::Notes => self.math_notes(cx),
             },
             Panel::History => self.history(cx).into_any_element(),
             Panel::Settings => self.settings(cx).into_any_element(),
             Panel::Help => self.help(cx).into_any_element(),
-            Panel::Updates => self.updates(cx).into_any_element(),
         };
-        row()
-            .id("rustcalc")
+        column()
+            .id("calculator")
             .track_focus(&self.focus)
             .size_full()
             .bg(p.bg)
             .text_color(p.text)
             .text_size(rems(1.))
             .capture_key_down(cx.listener(Self::key_down))
-            .child(self.navigation(narrow, cx))
-            .child(
-                column()
+            .child(self.top_bar(
+                show_labels,
+                !(history_inline && is_calc),
+                tight,
+                fullscreen_studio,
+                cx,
+            ))
+            .when_some(self.notice.clone(), |content, notice| {
+                content.child(
+                    row()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .bg(p.selected)
+                        .border_b_1()
+                        .border_color(p.line)
+                        .text_xs()
+                        .child(div().flex_1().child(notice))
+                        .child(
+                            self.button("dismiss", "Dismiss", false, cx, |app, _, _| {
+                                app.notice = None
+                            })
+                            .text_xs()
+                            .py_0(),
+                        ),
+                )
+            })
+            .child(if is_calc && fullscreen_studio {
+                div()
+                    .flex()
+                    .flex_row()
                     .flex_1()
-                    .h_full()
                     .min_w_0()
                     .min_h_0()
-                    .when_some(self.update_banner(cx), |content, banner| {
-                        content.child(banner)
-                    })
-                    .when_some(self.notice.clone(), |content, notice| {
-                        content.child(
-                            row()
-                                .gap_3()
-                                .px_4()
-                                .py_2()
-                                .bg(p.selected)
-                                .child(div().flex_1().child(self.tr(notice)))
-                                .child(self.button(
-                                    "dismiss",
-                                    self.tr("Dismiss"),
-                                    false,
-                                    cx,
-                                    |app, _, _| app.notice = None,
-                                )),
-                        )
-                    })
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.))
                     .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .w_full()
+                            .max_w(px(940.))
+                            .h_full()
+                            .max_h(px(700.))
+                            .gap(px(16.))
+                            .child(
+                                column()
+                                    .id("workspace")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_w(px(560.))
+                                    .h_full()
+                                    .overflow_hidden()
+                                    .bg(p.panel)
+                                    .border_1()
+                                    .border_color(p.line)
+                                    .rounded(px(18.))
+                                    .p(px(20.))
+                                    .child(workspace),
+                            )
+                            .child(
+                                column()
+                                    .id("history-side")
+                                    .w(px(340.))
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .overflow_y_scroll()
+                                    .bg(p.panel)
+                                    .border_1()
+                                    .border_color(p.line)
+                                    .rounded(px(18.))
+                                    .p(px(16.))
+                                    .child(self.history(cx)),
+                            ),
+                    )
+            } else {
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(if is_calc {
                         column()
                             .id("workspace")
                             .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .p(px(if narrow { 18. } else { 28. }))
-                            .child(workspace),
-                    ),
-            )
-            .when(
-                history_inline && self.panel == Panel::Workspace && self.page == Page::Calculator,
-                |layout| {
-                    layout.child(
-                        column()
-                            .id("history-side")
-                            .w(px(310.))
+                            .min_w_0()
                             .h_full()
-                            .flex_shrink_0()
+                            .overflow_hidden()
+                            .px(px(if tight { 10. } else { 12. }))
+                            .pt(px(if tight { 2. } else { 4. }))
+                            .pb(px(if tight { 10. } else { 12. }))
+                            .child(workspace)
+                    } else if is_notes {
+                        column()
+                            .id("workspace")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
                             .overflow_y_scroll()
-                            .border_l_1()
-                            .border_color(p.line)
-                            .bg(p.rail)
-                            .p_4()
-                            .child(self.history(cx)),
-                    )
-                },
-            )
+                            .p(px(if tight { 10. } else { 16. }))
+                            .child(if width >= 980. * zoom {
+                                div()
+                                    .w_full()
+                                    .h_full()
+                                    .max_w(px(940.))
+                                    .mx_auto()
+                                    .child(workspace)
+                                    .into_any_element()
+                            } else {
+                                workspace
+                            })
+                    } else {
+                        column()
+                            .id("workspace")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .p(px(if tight { 10. } else { 16. }))
+                            .child(div().w_full().max_w(px(760.)).mx_auto().child(workspace))
+                    })
+                    .when(history_inline && is_calc, |layout| {
+                        layout.child(
+                            column()
+                                .id("history-side")
+                                .w(px(270.))
+                                .h_full()
+                                .flex_shrink_0()
+                                .overflow_y_scroll()
+                                .border_l_1()
+                                .border_color(p.line)
+                                .bg(p.bar)
+                                .p_3()
+                                .child(self.history(cx)),
+                        )
+                    })
+            })
     }
 }
 

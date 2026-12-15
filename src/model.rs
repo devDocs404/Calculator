@@ -82,10 +82,67 @@ pub fn check_variable_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Default, Serialize, Deserialize)]
+/// Case-folded text for searching.
+pub fn fold(text: &str) -> String {
+    text.to_lowercase()
+}
+
+/// Accent color source: either the active Windows accent or a curated preset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccentChoice {
+    #[default]
+    System,
+    Orange,
+    Blue,
+    Emerald,
+    Violet,
+    Amber,
+    Rose,
+    Slate,
+}
+
+impl AccentChoice {
+    pub const ALL: [Self; 8] = [
+        Self::System,
+        Self::Orange,
+        Self::Blue,
+        Self::Emerald,
+        Self::Violet,
+        Self::Amber,
+        Self::Rose,
+        Self::Slate,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "Windows",
+            Self::Orange => "Orange",
+            Self::Blue => "Blue",
+            Self::Emerald => "Emerald",
+            Self::Violet => "Violet",
+            Self::Amber => "Amber",
+            Self::Rose => "Rose",
+            Self::Slate => "Slate",
+        }
+    }
+
+    pub fn rgb(self) -> Option<(u8, u8, u8)> {
+        match self {
+            Self::System => None,
+            Self::Orange => Some((0xFF, 0x95, 0x00)),
+            Self::Blue => Some((0x00, 0x78, 0xD4)),
+            Self::Emerald => Some((0x10, 0xB9, 0x81)),
+            Self::Violet => Some((0x8B, 0x5C, 0xF6)),
+            Self::Amber => Some((0xF5, 0x9E, 0x0B)),
+            Self::Rose => Some((0xF4, 0x3F, 0x5E)),
+            Self::Slate => Some((0x64, 0x74, 0x8B)),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Notebook {
-    pub language: crate::i18n::Language,
     pub entries: Vec<Entry>,
     pub memory: String,
     pub answer: String,
@@ -93,17 +150,8 @@ pub struct Notebook {
     pub memory_approximate: bool,
     pub angle: Angle,
     pub light: bool,
-    pub auto_update: crate::updater::AutoUpdate,
-    /// Unix seconds of the last automatic check attempt.
-    pub last_update_check: u64,
-    /// Whether the one-time automatic update question has been answered.
-    pub update_prompted: bool,
     /// User formulas; built-in templates are bundled, not stored.
     pub formulas: Vec<crate::formulas::Formula>,
-    /// Plot functions f, g and h; `None` keeps the default example.
-    pub plots: Option<[String; 3]>,
-    pub programmer_bits: Option<u32>,
-    pub programmer_signed: bool,
     /// The workspace, keypad, converter units and formula open at the last exit.
     pub workspace: String,
     pub notes: crate::notes::Pages,
@@ -116,6 +164,12 @@ pub struct Notebook {
     pub follow_system_theme: bool,
     /// White and yellow on black with strong outlines, chosen in Settings.
     pub high_contrast: bool,
+    /// Accent color preference (Windows system accent by default).
+    pub accent: AccentChoice,
+    /// Ultra-compact calculator window mode.
+    pub compact_mode: bool,
+    /// Keep the calculator window above other windows.
+    pub always_on_top: bool,
     /// Interface scale; 0 (an older save) means 100%.
     pub zoom: f32,
     /// Named values from `name = expression`, by lower-case name.
@@ -124,6 +178,36 @@ pub struct Notebook {
     pub shortcuts: BTreeMap<String, String>,
     #[serde(skip)]
     history_undo: Vec<Vec<(usize, Entry)>>,
+}
+
+impl Default for Notebook {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            memory: String::new(),
+            answer: String::new(),
+            answer_approximate: false,
+            memory_approximate: false,
+            angle: Angle::default(),
+            light: false,
+            formulas: Vec::new(),
+            workspace: String::new(),
+            notes: crate::notes::Pages::default(),
+            scientific: false,
+            converter: None,
+            formula_selected: None,
+            numbers: crate::numfmt::NumberStyle::default(),
+            follow_system_theme: true,
+            high_contrast: false,
+            accent: AccentChoice::default(),
+            compact_mode: false,
+            always_on_top: false,
+            zoom: 0.0,
+            variables: BTreeMap::new(),
+            shortcuts: BTreeMap::new(),
+            history_undo: Vec::new(),
+        }
+    }
 }
 /// Interface scales offered in Settings and stepped through with Ctrl + / −.
 pub const ZOOM_STEPS: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75];
@@ -155,7 +239,7 @@ impl Notebook {
     }
     /// A canonical number as the user wants to read it.
     pub fn show(&self, canonical: &str) -> String {
-        self.numbers.show(canonical, self.language)
+        self.numbers.show(canonical)
     }
     /// A stored value as shown: approximate values with their 15 trustworthy
     /// digits, like a result.
@@ -173,7 +257,7 @@ impl Notebook {
     }
     /// A canonical number as it goes to the clipboard.
     pub fn copy_text(&self, canonical: &str) -> String {
-        self.numbers.copy(canonical, self.language)
+        self.numbers.copy(canonical)
     }
     pub fn context(&self) -> Context {
         Context {

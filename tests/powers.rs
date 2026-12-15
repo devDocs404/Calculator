@@ -2,7 +2,7 @@
 //! same exactness contract as the `/` operator (see
 //! `unending_divisions_are_approximate_and_settle_before_rounding`).
 
-use rustcalc::{
+use calculator::{
     engine::{Context, Value, evaluate},
     model::Notebook,
 };
@@ -18,7 +18,7 @@ fn value(expression: &str) -> Value {
 #[test]
 fn a_non_terminating_reciprocal_power_is_marked_approximate() {
     // `3^-1` is `1/3`: no finite decimal expansion, so only the 15 digits
-    // RustCalc can vouch for are shown and the value settles like the division.
+    // Calculator can vouch for are shown and the value settles like the division.
     assert!(
         value("3^-1").approximate,
         "3^-1 has no finite decimal expansion"

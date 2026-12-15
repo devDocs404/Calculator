@@ -31,11 +31,11 @@ jobs:
         run: pwsh -NoProfile -File scripts/test-setup.ps1
       - uses: actions/upload-artifact@v7
         with:
-          name: RustCalc-Windows-x64
+          name: Calculator-Windows-x64
           path: |
-            dist/rustcalc-windows-x86_64.exe
-            dist/rustcalc-v*-windows-x86_64.zip
-            dist/rustcalc-v*-windows-x86_64-setup.exe
+            dist/calculator-windows-x86_64.exe
+            dist/calculator-v*-windows-x86_64.zip
+            dist/calculator-v*-windows-x86_64-setup.exe
             dist/install.ps1
             dist/uninstall.ps1
   windows-arm:
@@ -56,11 +56,11 @@ jobs:
         run: pwsh -NoProfile -File scripts/test-setup.ps1
       - uses: actions/upload-artifact@v7
         with:
-          name: RustCalc-Windows-ARM64
+          name: Calculator-Windows-ARM64
           path: |
-            dist/rustcalc-windows-aarch64.exe
-            dist/rustcalc-v*-windows-aarch64.zip
-            dist/rustcalc-v*-windows-aarch64-setup.exe
+            dist/calculator-windows-aarch64.exe
+            dist/calculator-v*-windows-aarch64.zip
+            dist/calculator-v*-windows-aarch64-setup.exe
   linux:
     name: Linux x64
     # The oldest supported runner keeps the glibc requirement low (2.35).
@@ -83,10 +83,10 @@ jobs:
       - run: sh scripts/package.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: RustCalc-Linux-x64
+          name: Calculator-Linux-x64
           path: |
-            dist/rustcalc-linux-x86_64
-            dist/rustcalc-v*-linux-x86_64.tar.gz
+            dist/calculator-linux-x86_64
+            dist/calculator-v*-linux-x86_64.tar.gz
             dist/install.sh
             dist/uninstall.sh
   linux-arm:
@@ -107,10 +107,10 @@ jobs:
       - run: sh scripts/package.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: RustCalc-Linux-ARM64
+          name: Calculator-Linux-ARM64
           path: |
-            dist/rustcalc-linux-aarch64
-            dist/rustcalc-v*-linux-aarch64.tar.gz
+            dist/calculator-linux-aarch64
+            dist/calculator-v*-linux-aarch64.tar.gz
   macos:
     name: macOS (Apple silicon and Intel)
     runs-on: macos-latest
@@ -133,10 +133,10 @@ jobs:
           sh scripts/package.sh x86_64-apple-darwin
       - uses: actions/upload-artifact@v7
         with:
-          name: RustCalc-macOS
+          name: Calculator-macOS
           path: |
-            dist/rustcalc-macos-*
-            dist/rustcalc-v*-macos-*.tar.gz
+            dist/calculator-macos-*
+            dist/calculator-v*-macos-*.tar.gz
   msrv:
     name: Rust 1.93 minimum version
     runs-on: windows-latest

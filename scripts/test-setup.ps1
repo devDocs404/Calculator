@@ -5,19 +5,19 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Directory) { $Directory = Join-Path $repo 'dist' }
-$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustCalc.Desktop_is1'
-if (Test-Path -LiteralPath $registry) { throw 'Run this test on a machine without a registered RustCalc setup installation.' }
+$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\devDocs404.Calculator_is1'
+if (Test-Path -LiteralPath $registry) { throw 'Run this test on a machine without a registered Calculator setup installation.' }
 $setups = @(Get-ChildItem -LiteralPath $Directory -File -Filter '*-setup.exe')
 if ($setups.Count -ne 1) { throw 'Expected one native setup package for this host.' }
 $setup = $setups[0].FullName
-if ($setups[0].Name -cnotmatch '^rustcalc-v([0-9]+\.[0-9]+\.[0-9]+)-windows-(x86_64|aarch64)-setup\.exe$') { throw 'Unexpected setup filename.' }
+if ($setups[0].Name -cnotmatch '^calculator-v([0-9]+\.[0-9]+\.[0-9]+)-windows-(x86_64|aarch64)-setup\.exe$') { throw 'Unexpected setup filename.' }
 $version = $Matches[1]
-$binary = Join-Path $Directory "rustcalc-windows-$($Matches[2]).exe"
-$root = Join-Path ([IO.Path]::GetTempPath()) ('rustcalc-setup-test-' + [guid]::NewGuid().ToString('N'))
+$binary = Join-Path $Directory "calculator-windows-$($Matches[2]).exe"
+$root = Join-Path ([IO.Path]::GetTempPath()) ('calculator-setup-test-' + [guid]::NewGuid().ToString('N'))
 $install = Join-Path $root 'application with spaces'
-$target = Join-Path $install 'bin\rustcalc.exe'
+$target = Join-Path $install 'bin\calculator.exe'
 $originalPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-$state = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'RustCalc\data\app.ron'
+$state = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Calculator\data\app.ron'
 $before = if (Test-Path -LiteralPath $state) { (Get-FileHash -LiteralPath $state).Hash } else { '' }
 $flags = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $install + '"'), '/TASKS=""')
 
@@ -52,16 +52,16 @@ try {
     Assert ($registered.DisplayVersion -ceq $version) 'Installed apps registration identifies the packaged version'
     Assert ($registered.InstallLocation.TrimEnd('\') -ieq $install) 'Setup used the requested per-user location'
     Assert ((Get-FileHash -LiteralPath $target).Hash -ceq (Get-FileHash -LiteralPath $binary).Hash) 'Installed binary matches the release payload'
-    Assert ((& $target --version | Out-String).Trim() -ceq "rustcalc $version") 'Installed binary answers its own version probe'
+    Assert ((& $target --version | Out-String).Trim() -ceq "calculator $version") 'Installed binary answers its own version probe'
     Assert (-not (Test-Path -LiteralPath (Join-Path $install 'install.json'))) 'Setup adopted the script installation'
     Run $setup $flags
     Assert (Test-Path -LiteralPath $target -PathType Leaf) 'Reinstall works on the registered directory'
     if ($PreviousDirectory) {
-        $previous = Join-Path $install 'bin\rustcalc.previous.exe'
+        $previous = Join-Path $install 'bin\calculator.previous.exe'
         Copy-Item -LiteralPath $legacyBinary -Destination $previous
-        Assert ((& $target update --rollback | Out-String).Trim() -like "Restored RustCalc $PreviousVersion.*") 'The installed application rolls back to the previous release'
+        Assert ((& $target update --rollback | Out-String).Trim() -like "Restored Calculator $PreviousVersion.*") 'The installed application rolls back to the previous release'
         Assert ((Get-FileHash -LiteralPath $target).Hash -ceq (Get-FileHash -LiteralPath $legacyBinary).Hash) 'Rollback restores the exact previous release binary'
-        Assert ((& $target update --rollback | Out-String).Trim() -like "Restored RustCalc $version.*") 'Rollback can be undone from the previous release'
+        Assert ((& $target update --rollback | Out-String).Trim() -like "Restored Calculator $version.*") 'Rollback can be undone from the previous release'
         Assert ((Get-FileHash -LiteralPath $target).Hash -ceq (Get-FileHash -LiteralPath $binary).Hash) 'Redo restores the exact GPUI build'
     }
     $uninstaller = $registered.UninstallString.Trim('"')
@@ -85,7 +85,7 @@ try {
     }
     $resolved = (Resolve-Path -LiteralPath $root).ProviderPath
     $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    if ($resolved.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($resolved).StartsWith('rustcalc-setup-test-')) {
+    if ($resolved.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($resolved).StartsWith('calculator-setup-test-')) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

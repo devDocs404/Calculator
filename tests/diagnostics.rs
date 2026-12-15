@@ -1,11 +1,8 @@
 //! Diagnostics for a mistyped function call. An unsupported name written with
 //! an argument list must name that function: reporting a parenthesis problem
 //! when the parentheses are balanced sends the user to fix what is not wrong.
+use calculator::engine::{self, Expression, Value, Variables};
 use rust_decimal::Decimal;
-use rustcalc::{
-    engine::{self, Expression, Value, Variables},
-    i18n::Language,
-};
 use std::str::FromStr;
 
 fn error_of(expression: &str) -> String {
@@ -29,11 +26,6 @@ fn an_unknown_function_called_with_arguments_names_the_function() {
     ] {
         assert_eq!(error_of(expression), expected, "{expression}");
     }
-    // What the Turkish screens show for that diagnostic.
-    assert_eq!(
-        Language::Turkish.text(error_of("hypot(3; 4)")),
-        "Bilinmeyen fonksiyon: hypot"
-    );
 }
 
 #[test]

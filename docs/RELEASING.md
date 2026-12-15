@@ -1,4 +1,4 @@
-# Releasing RustCalc
+# Releasing Calculator
 
 Merging `main` does not publish a release. Tags trigger the release workflow.
 Do not advertise installation as live until the first release assets exist.
@@ -17,7 +17,7 @@ cargo build --release --locked
 pwsh -NoProfile -File scripts/test-install.ps1
 pwsh -NoProfile -File scripts/package.ps1
 pwsh -NoProfile -File scripts/test-setup.ps1
-git tag -a v0.1.0 -m "RustCalc v0.1.0"
+git tag -a v0.1.0 -m "Calculator v0.1.0"
 git push origin v0.1.0
 ```
 
@@ -51,13 +51,13 @@ install-only proof.
 
 Expected assets (0.9.0 and later):
 
-- `rustcalc-windows-x86_64.exe`, `rustcalc-v<VERSION>-windows-x86_64.zip`
-- `rustcalc-windows-aarch64.exe`, `rustcalc-v<VERSION>-windows-aarch64.zip`
-- `rustcalc-v<VERSION>-windows-x86_64-setup.exe`, `rustcalc-v<VERSION>-windows-aarch64-setup.exe`
-- `rustcalc-linux-x86_64`, `rustcalc-v<VERSION>-linux-x86_64.tar.gz`
-- `rustcalc-linux-aarch64`, `rustcalc-v<VERSION>-linux-aarch64.tar.gz`
-- `rustcalc-macos-aarch64`, `rustcalc-v<VERSION>-macos-aarch64.tar.gz`
-- `rustcalc-macos-x86_64`, `rustcalc-v<VERSION>-macos-x86_64.tar.gz`
+- `calculator-windows-x86_64.exe`, `calculator-v<VERSION>-windows-x86_64.zip`
+- `calculator-windows-aarch64.exe`, `calculator-v<VERSION>-windows-aarch64.zip`
+- `calculator-v<VERSION>-windows-x86_64-setup.exe`, `calculator-v<VERSION>-windows-aarch64-setup.exe`
+- `calculator-linux-x86_64`, `calculator-v<VERSION>-linux-x86_64.tar.gz`
+- `calculator-linux-aarch64`, `calculator-v<VERSION>-linux-aarch64.tar.gz`
+- `calculator-macos-aarch64`, `calculator-v<VERSION>-macos-aarch64.tar.gz`
+- `calculator-macos-x86_64`, `calculator-v<VERSION>-macos-x86_64.tar.gz`
 - `install.ps1`, `uninstall.ps1`, `install.sh`, `uninstall.sh`
 - `SHA256SUMS` covering all eighteen files above
 
@@ -91,7 +91,7 @@ the fresh 0.4.0 installation proof passed all 16 checks. For 0.5.0, the
 assets across Windows, Linux and macOS), the fresh installation passed 24, and
 the Linux proof (`sh scripts/test-live-release.sh 0.5.0`) passed its 4 checks.
 A manual Windows proof then installed 0.4.0 publicly, updated it to 0.5.0, ran
-`rustcalc update --rollback` (back to 0.4.0) and again (0.5.0), each step with
+`calculator update --rollback` (back to 0.4.0) and again (0.5.0), each step with
 exit code 0. For 0.6.0, the `0.5.0 -> 0.6.0` upgrade passed all 42 checks and
 the fresh installation 24. The Linux proof
 (`sh scripts/test-live-release.sh 0.6.0 0.5.0`) passed all 7 checks; this was the
@@ -108,7 +108,7 @@ step. The ARM64 builds were tested on ARM runners in CI. For 0.8.0, the
 manual Windows rollback `0.7.0 -> 0.8.0 -> 0.7.0 -> 0.8.0` exited 0 at every
 step. An ARM64 self-update on real ARM hardware has not been proven yet. Read a GUI-subsystem build's output through redirected files
 (`Start-Process -RedirectStandardOutput -Wait`): PowerShell does not wait for
-such programs when capturing `& rustcalc …`, and the closed pipe fails with
+such programs when capturing `& calculator …`, and the closed pipe fails with
 os error 232. The proof resolves the
 canonical command to the first PATH match, so an existing personal installation
 does not interfere.

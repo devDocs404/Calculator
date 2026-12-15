@@ -1,6 +1,6 @@
-# RustCalc user guide
+# Calculator user guide
 
-This guide explains RustCalc with examples. Press **F1** or select **Help**
+This guide explains Calculator with examples. Press **F1** or select **Help**
 for a quick reference and a link to the full guide.
 [Türkçe kullanım kılavuzu](KULLANIM_KILAVUZU.md)
 
@@ -65,7 +65,7 @@ thousands separators: `1,000` is one, not one thousand. `1e3` means 1000 and
 
 ## Percent
 
-RustCalc follows the convention of shop and phone calculators. Adding or
+Calculator follows the convention of shop and phone calculators. Adding or
 subtracting a percentage changes the number by that share of itself:
 
 | You type | Result | Meaning |
@@ -96,7 +96,7 @@ Ordinary arithmetic uses exact decimals:
 
 Results can have up to 28 decimal places and a size of about ±7.9 × 10²⁸.
 A division that never ends, such as `1/3`, is marked ≈ and shown with 15
-significant digits (`≈ 0.333333333333333`); RustCalc keeps 28 digits inside, so
+significant digits (`≈ 0.333333333333333`); Calculator keeps 28 digits inside, so
 `1/3*3` still gives `1`.
 
 Scientific functions (roots, logarithms, trigonometry, non-integer powers) are
@@ -229,7 +229,7 @@ an expression can use.
 
 ## Math notes
 
-Open **Math notes** with Ctrl+6 (Cmd+6 on macOS) or `rustcalc --notes`.
+Open **Math notes** with Ctrl+6 (Cmd+6 on macOS) or `calculator --notes`.
 Press Enter for a new line. Move with ↑ and ↓ or paste several lines at once.
 Plain text can sit between calculations. Use `#` or `//` to mark a comment
 explicitly, including after an expression. For example:
@@ -246,7 +246,7 @@ hotel + 10%  # service
 Edit any line to recalculate the page. `ans` starts from the calculator answer
 and then follows the last successful line. Assignments are local to the page;
 they do not change calculator variables or history. Use **+ New page** and
-the page arrows to switch between locally saved pages. While RustCalc is open,
+the page arrows to switch between locally saved pages. While Calculator is open,
 each page keeps its own cursor position, scroll position and undo history.
 
 Use unit symbols or three-letter currency codes with `to`. Currency results
@@ -316,23 +316,23 @@ cannot be drawn shows the reason under the plot.
   - **Numbers** — the decimal mark (by language: a comma in Turkish, a point in
     English; or always a point or a comma), digit grouping (`1 234 567`) and the
     number of decimals shown (all digits, or a fixed 0–10, rounded half up).
-    Only the display changes: RustCalc calculates with every digit, you can
+    Only the display changes: Calculator calculates with every digit, you can
     type either mark, and copied results are not grouped so they paste back.
   - **Shortcuts** — every keyboard shortcut and its keys. Click one, then press
     Ctrl, Alt or a function key together with a key; Esc cancels and Delete
     removes the shortcut. Keys already used by another command move to the new
     one (the other is left without a shortcut), and **Reset shortcuts** brings
     back the defaults below. Help (F1) lists the shortcuts in effect.
-- Ctrl+1 to Ctrl+6 switch between the six workspaces. RustCalc reopens the
+- Ctrl+1 to Ctrl+6 switch between the six workspaces. Calculator reopens the
   workspace, keypad, converter units and formula you used last.
 - **Updates** opens the version and update settings. Choose **Off** (default),
   **Notify me** or **Install automatically**. The app asks once on first launch.
   Automatic installs are verified like manual ones and take effect when you restart.
-- `rustcalc update --rollback` returns to the version the last update replaced.
+- `calculator update --rollback` returns to the version the last update replaced.
 - Use Tab and Shift+Tab to move between controls, and Enter or Space to activate
   a button. Screen-reader integration for GPUI remains pending.
 
 Everything you do stays on your computer: history, memory, settings and your
-formulas are saved in `%APPDATA%\RustCalc\data\app.ron` on Windows,
-`~/.local/share/rustcalc/app.ron` on Linux and
-`~/Library/Application Support/RustCalc/app.ron` on macOS.
+formulas are saved in `%APPDATA%\Calculator\data\app.ron` on Windows,
+`~/.local/share/calculator/app.ron` on Linux and
+`~/Library/Application Support/Calculator/app.ron` on macOS.

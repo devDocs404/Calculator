@@ -245,7 +245,7 @@ fn lex(input: &str) -> Result<Vec<Token>, CalcError> {
         }
         if c.is_ascii_digit() || c == '.' || c == ',' {
             let start = i;
-            // A no-break space between digits is RustCalc's own digit grouping
+            // A no-break space between digits is Calculator's own digit grouping
             // (1 234 567), so a displayed result pastes back as one number.
             let grouping = |i: usize| {
                 chars[i] == crate::numfmt::GROUP_SEPARATOR
@@ -489,7 +489,7 @@ impl Parser {
                     // Any other name is a variable; `name(…)` multiplies implicitly.
                     None => {
                         // `(a; b)` is an argument list and never a value, so a
-                        // name in front of it is a call to a function RustCalc
+                        // name in front of it is a call to a function Calculator
                         // does not have. Name it: the parentheses are balanced,
                         // so letting the bracket be parsed as a value would end
                         // in "Missing closing parenthesis" and send the user to
@@ -1296,22 +1296,4 @@ pub fn fraction(value: Value, max_denominator: i64) -> Option<(i64, i64)> {
         rest = Decimal::ONE.checked_div(fract)?;
     }
     None
-}
-
-pub fn parse_integer(input: &str, radix: u32) -> Result<u64, String> {
-    if ![2, 8, 10, 16].contains(&radix) {
-        return Err("Unsupported number base".into());
-    }
-    let text = input.trim().replace(['_', ' '], "");
-    let text = match radix {
-        16 => text
-            .strip_prefix("0x")
-            .or_else(|| text.strip_prefix("0X"))
-            .unwrap_or(&text),
-        2 => text.strip_prefix("0b").unwrap_or(&text),
-        8 => text.strip_prefix("0o").unwrap_or(&text),
-        _ => &text,
-    };
-    u64::from_str_radix(text, radix)
-        .map_err(|_| "Invalid number; use the unsigned 64-bit range".into())
 }

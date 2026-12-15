@@ -2,7 +2,7 @@
 //! marker, even when a rounded quotient multiplies back onto the dividend, and
 //! divisions that do end inside the 28 stored places must stay exact.
 
-use rustcalc::engine::{Context, Value, evaluate};
+use calculator::engine::{Context, Value, evaluate};
 
 fn value(expression: &str) -> Value {
     evaluate(expression, Context::default()).unwrap_or_else(|error| panic!("{expression}: {error}"))

@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 <# .SYNOPSIS
-Removes RustCalc's installed files, PATH entry and Start menu shortcut.
+Removes Calculator's installed files, PATH entry and Start menu shortcut.
 Calculation history and preferences are kept.
 #>
 [CmdletBinding()]
@@ -10,16 +10,16 @@ Set-StrictMode -Version Latest
 if (-not $InstallDir) { $InstallDir = $PSScriptRoot }
 $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 $marker = Join-Path $InstallDir 'install.json'
-if (-not (Test-Path -LiteralPath $marker)) { throw 'No RustCalc installation marker found. No files were removed.' }
+if (-not (Test-Path -LiteralPath $marker)) { throw 'No Calculator installation marker found. No files were removed.' }
 $installation = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-if ($installation.product -cne 'RustCalc' -or [IO.Path]::GetFullPath($installation.installDir).TrimEnd('\') -ine $InstallDir) { throw 'Invalid RustCalc installation marker. No files were removed.' }
+if ($installation.product -cne 'Calculator' -or [IO.Path]::GetFullPath($installation.installDir).TrimEnd('\') -ine $InstallDir) { throw 'Invalid Calculator installation marker. No files were removed.' }
 $binDir = Join-Path $InstallDir 'bin'
-$target = Join-Path $binDir 'rustcalc.exe'
+$target = Join-Path $binDir 'calculator.exe'
 if (Test-Path -LiteralPath $target) {
-    try { Remove-Item -LiteralPath $target -Force } catch { throw 'Close all RustCalc windows before uninstalling. Your installation was kept.' }
+    try { Remove-Item -LiteralPath $target -Force } catch { throw 'Close all Calculator windows before uninstalling. Your installation was kept.' }
 }
-# The copy kept by self-update for `rustcalc update --rollback`.
-$previous = Join-Path $binDir 'rustcalc.previous.exe'
+# The copy kept by self-update for `calculator update --rollback`.
+$previous = Join-Path $binDir 'calculator.previous.exe'
 if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Force }
 $updateLock = "$target.update-lock"
 if (Test-Path -LiteralPath $updateLock) { Remove-Item -LiteralPath $updateLock -Force }
@@ -31,7 +31,7 @@ if (-not $NoPath) {
     }
 }
 if (-not $NoShortcut) {
-    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'RustCalc.lnk'
+    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'Calculator.lnk'
     if (Test-Path -LiteralPath $shortcutPath) {
         $shell = New-Object -ComObject WScript.Shell
         if ($shell.CreateShortcut($shortcutPath).TargetPath -ieq $target) { Remove-Item -LiteralPath $shortcutPath -Force }
@@ -44,4 +44,4 @@ foreach ($name in @('install.json', 'uninstall.ps1')) {
 }
 if ((Test-Path -LiteralPath $binDir) -and @(Get-ChildItem -LiteralPath $binDir -Force).Count -eq 0) { Remove-Item -LiteralPath $binDir }
 if ((Test-Path -LiteralPath $InstallDir) -and @(Get-ChildItem -LiteralPath $InstallDir -Force).Count -eq 0) { Remove-Item -LiteralPath $InstallDir }
-Write-Host 'RustCalc uninstalled. Calculation history and preferences were kept.'
+Write-Host 'Calculator uninstalled. Calculation history and preferences were kept.'

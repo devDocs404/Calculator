@@ -1,4 +1,4 @@
-use rustcalc::{history, model::Notebook};
+use calculator::{history, model::Notebook};
 use std::{collections::BTreeMap, io::ErrorKind, path::PathBuf};
 
 const NOTEBOOK: &str = "notebook-v1";
@@ -12,8 +12,8 @@ pub(super) struct Storage {
 
 impl Storage {
     pub(super) fn open() -> Result<(Self, Notebook), String> {
-        let dirs = directories::ProjectDirs::from("", "", "RustCalc")
-            .ok_or("Could not locate the RustCalc data directory.")?;
+        let dirs = directories::ProjectDirs::from("", "", "Calculator")
+            .ok_or("Could not locate the Calculator data directory.")?;
         Self::load(dirs.data_dir().join("app.ron"))
     }
 
@@ -60,7 +60,6 @@ mod tests {
         std::fs::write(&path, old).unwrap();
         let (mut storage, mut notebook) = Storage::load(path.clone()).unwrap();
         assert_eq!(notebook.answer, "42");
-        assert_eq!(notebook.language, rustcalc::i18n::Language::Turkish);
         notebook.calculate("ans + 1").unwrap();
         *notebook.notes.current() = "Budget\n500 usd to try\n".into();
         notebook.notes.add();

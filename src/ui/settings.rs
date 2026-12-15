@@ -3,30 +3,11 @@ use super::{
     shortcuts::{self, Command},
     theme::*,
 };
-use gpui::{prelude::*, *};
-use rustcalc::{
-    i18n::Language,
-    model::ZOOM_STEPS,
+use calculator::{
+    model::{AccentChoice, ZOOM_STEPS},
     numfmt::DecimalMark,
-    updater::{self, AutoUpdate, UpdatePlan},
 };
-
-pub(super) enum Update {
-    Idle,
-    Checking,
-    Current,
-    Available(Box<UpdatePlan>),
-    Installing,
-    Installed,
-    RolledBack(String),
-    Failed(String),
-}
-
-enum Job {
-    Check { automatic: bool },
-    Install(Box<UpdatePlan>),
-    Rollback,
-}
+use gpui::{prelude::*, *};
 
 impl Calc {
     pub fn settings(&self, cx: &mut Context<Self>) -> Div {
@@ -41,121 +22,212 @@ impl Calc {
         } else {
             1
         };
+        let system_rgb = super::system_accent_rgb().unwrap_or((0x00, 0x78, 0xd4));
+
         column()
-            .gap_4()
+            .gap_3()
             .child(self.title("Settings"))
             .child(
                 p.card()
                     .gap_3()
                     .p_4()
-                    .child(p.label(self.tr("Language")))
+                    .child(self.section_heading("APPEARANCE"))
                     .child(
-                        row().gap_2().children(
-                            [
-                                (Language::English, "English"),
-                                (Language::Turkish, "Türkçe"),
-                            ]
-                            .map(|(language, label)| {
-                                self.button(
-                                    label,
-                                    label,
-                                    self.notebook.language == language,
+                        row()
+                            .gap(px(3.))
+                            .p(px(3.))
+                            .rounded(px(11.))
+                            .bg(p.bar)
+                            .flex_wrap()
+                            .children(
+                                ["System", "Dark", "Light", "High contrast"]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, label)| {
+                                        let active = i == theme;
+                                        self.button(
+                                            label,
+                                            label,
+                                            active,
+                                            cx,
+                                            move |app, window, cx| {
+                                                app.notebook.follow_system_theme = i == 0;
+                                                app.notebook.light = i == 2;
+                                                app.notebook.high_contrast = i == 3;
+                                                app.update_palette(window, cx);
+                                                app.save();
+                                            },
+                                        )
+                                        .text_xs()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .border_0()
+                                        .rounded(px(8.))
+                                        .bg(if active { p.key_num } else { p.bar })
+                                        .text_color(if active { p.text } else { p.muted })
+                                    }),
+                            ),
+                    )
+                    .child(self.section_heading("ACCENT COLOR"))
+                    .child(
+                        row()
+                            .gap(px(6.))
+                            .flex_wrap()
+                            .children(AccentChoice::ALL.map(|choice| {
+                                let dot = pack_rgb(choice.rgb().unwrap_or(system_rgb));
+                                let active = self.notebook.accent == choice;
+                                self.control(
+                                    ("accent", choice as usize),
+                                    row()
+                                        .gap(px(6.))
+                                        .child(
+                                            div()
+                                                .size(px(12.))
+                                                .rounded_full()
+                                                .bg(dot)
+                                                .border_1()
+                                                .border_color(p.line),
+                                        )
+                                        .child(choice.label()),
+                                    active,
                                     cx,
                                     move |app, window, cx| {
-                                        app.notebook.language = language;
+                                        app.notebook.accent = choice;
                                         app.update_palette(window, cx);
                                         app.save();
                                     },
                                 )
-                            }),
-                        ),
+                                .text_xs()
+                                .font_weight(if active {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                            })),
                     )
-                    .child(p.label(self.tr("Appearance")))
+                    .child(self.section_heading("WINDOW"))
                     .child(
-                        row().gap_2().flex_wrap().children(
-                            ["System", "Dark", "Light", "High contrast"]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, label)| {
-                                    self.button(
-                                        label,
-                                        self.tr(label),
-                                        i == theme,
-                                        cx,
-                                        move |app, window, cx| {
-                                            app.notebook.follow_system_theme = i == 0;
-                                            app.notebook.light = i == 2;
-                                            app.notebook.high_contrast = i == 3;
-                                            app.update_palette(window, cx);
-                                            app.save();
-                                        },
-                                    )
-                                }),
-                        ),
-                    )
-                    .child(p.label(self.tr("Text size")))
-                    .child(row().gap_2().flex_wrap().children(
-                        ZOOM_STEPS.into_iter().enumerate().map(|(i, zoom)| {
-                            self.button(
-                                ("zoom", i),
-                                format!("{}%", (zoom * 100.).round()),
-                                (zoom - self.notebook.zoom()).abs() < 0.001,
-                                cx,
-                                move |app, _, _| {
-                                    app.notebook.zoom = zoom;
-                                    app.save();
-                                },
+                        row()
+                            .gap_2()
+                            .flex_wrap()
+                            .child(
+                                self.button(
+                                    "setting-compact",
+                                    "Compact mode",
+                                    self.notebook.compact_mode,
+                                    cx,
+                                    |app, window, cx| app.toggle_compact(window, cx),
+                                )
+                                .text_xs(),
                             )
-                        }),
-                    )),
+                            .child(
+                                self.button(
+                                    "setting-pin",
+                                    "Always on top",
+                                    self.notebook.always_on_top,
+                                    cx,
+                                    |app, window, cx| app.toggle_always_on_top(window, cx),
+                                )
+                                .text_xs(),
+                            ),
+                    )
+                    .child(self.section_heading("TEXT SIZE"))
+                    .child(
+                        row()
+                            .gap(px(3.))
+                            .p(px(3.))
+                            .rounded(px(11.))
+                            .bg(p.bar)
+                            .flex_wrap()
+                            .children(ZOOM_STEPS.into_iter().enumerate().map(|(i, zoom)| {
+                                let active = (zoom - self.notebook.zoom()).abs() < 0.001;
+                                self.button(
+                                    ("zoom", i),
+                                    format!("{}%", (zoom * 100.).round()),
+                                    active,
+                                    cx,
+                                    move |app, _, _| {
+                                        app.notebook.zoom = zoom;
+                                        app.save();
+                                    },
+                                )
+                                .text_xs()
+                                .border_0()
+                                .rounded(px(8.))
+                                .bg(if active { p.key_num } else { p.bar })
+                                .text_color(if active {
+                                    p.text
+                                } else {
+                                    p.muted
+                                })
+                            })),
+                    ),
             )
             .child(
                 p.card()
                     .gap_3()
                     .p_4()
-                    .child(p.label(self.tr("Decimal mark")))
+                    .child(self.section_heading("NUMBERS"))
                     .child(
-                        row().gap_2().flex_wrap().children(
-                            [
-                                (DecimalMark::Automatic, "Automatic"),
-                                (DecimalMark::Point, "Point (.)"),
-                                (DecimalMark::Comma, "Comma (,)"),
-                            ]
-                            .map(|(mark, label)| {
-                                self.button(
-                                    label,
-                                    self.tr(label),
-                                    style.mark == mark,
-                                    cx,
-                                    move |app, _, _| app.notebook.numbers.mark = mark,
-                                )
-                            }),
-                        ),
+                        row()
+                            .gap(px(3.))
+                            .p(px(3.))
+                            .rounded(px(11.))
+                            .bg(p.bar)
+                            .self_start()
+                            .children(
+                                [
+                                    (DecimalMark::Point, "Point (.)"),
+                                    (DecimalMark::Comma, "Comma (,)"),
+                                ]
+                                .map(|(mark, label)| {
+                                    let selected = match mark {
+                                        DecimalMark::Point => !style.comma(),
+                                        DecimalMark::Comma => style.comma(),
+                                        DecimalMark::Automatic => false,
+                                    };
+                                    self.button(label, label, selected, cx, move |app, _, _| {
+                                        app.notebook.numbers.mark = mark
+                                    })
+                                    .text_xs()
+                                    .border_0()
+                                    .rounded(px(8.))
+                                    .bg(if selected { p.key_num } else { p.bar })
+                                    .text_color(if selected { p.text } else { p.muted })
+                                }),
+                            ),
                     )
                     .child(
                         self.button(
                             "grouping",
-                            self.tr("Group digits"),
+                            "Group digits (1 000)",
                             style.grouping,
                             cx,
                             |app, _, _| {
                                 app.notebook.numbers.grouping = !app.notebook.numbers.grouping;
                             },
                         )
+                        .text_xs()
                         .self_start(),
                     )
-                    .child(p.label(self.tr("Decimal places")))
+                    .child(self.section_heading("DECIMAL PLACES"))
                     .child(
                         row()
-                            .gap_2()
+                            .gap_1()
                             .flex_wrap()
-                            .child(self.button(
-                                "all-decimals",
-                                self.tr("All digits"),
-                                style.decimals.is_none(),
-                                cx,
-                                |app, _, _| app.notebook.numbers.decimals = None,
-                            ))
+                            .child(
+                                self.button(
+                                    "all-decimals",
+                                    "All",
+                                    style.decimals.is_none(),
+                                    cx,
+                                    |app, _, _| app.notebook.numbers.decimals = None,
+                                )
+                                .text_xs(),
+                            )
                             .children((0..=10).map(|places| {
                                 self.button(
                                     ("decimals", places as usize),
@@ -164,78 +236,151 @@ impl Calc {
                                     cx,
                                     move |app, _, _| app.notebook.numbers.decimals = Some(places),
                                 )
+                                .text_xs()
                                 .px_2()
                             })),
                     ),
             )
             .child(
                 p.card()
-                    .gap_3()
+                    .gap_2()
                     .p_4()
                     .child(
                         row()
                             .justify_between()
-                            .gap_2()
-                            .child(p.label(self.tr("Keyboard shortcuts")))
-                            .child(self.button(
-                                "reset-shortcuts",
-                                self.tr("Reset shortcuts"),
-                                false,
-                                cx,
-                                |app, _, _| {
-                                    app.notebook.shortcuts.clear();
-                                    app.shortcut_capture = None;
-                                },
-                            )),
+                            .gap_1()
+                            .child(self.section_heading("KEYBOARD SHORTCUTS"))
+                            .child(
+                                row()
+                                    .gap_1()
+                                    .child(
+                                        self.button(
+                                            "open-help",
+                                            "Help (F1)",
+                                            false,
+                                            cx,
+                                            |app, window, cx| {
+                                                app.open_panel(Panel::Help, window, cx)
+                                            },
+                                        )
+                                        .text_xs(),
+                                    )
+                                    .child(
+                                        self.button(
+                                            "reset-shortcuts",
+                                            "Reset",
+                                            false,
+                                            cx,
+                                            |app, _, _| {
+                                                app.notebook.shortcuts.clear();
+                                                app.shortcut_capture = None;
+                                            },
+                                        )
+                                        .text_xs(),
+                                    ),
+                            ),
                     )
                     .children(Command::ALL.map(|command| {
                         let display = if self.shortcut_capture == Some(command) {
-                            self.tr("Press a shortcut…")
+                            "Press a shortcut…".to_owned()
                         } else {
                             shortcuts::binding(&self.notebook.shortcuts, command)
-                                .map_or_else(|| self.tr("Unassigned"), shortcuts::display)
+                                .map_or_else(|| "Unassigned".to_owned(), shortcuts::display)
                         };
                         row()
                             .gap_2()
-                            .child(div().flex_1().child(self.tr(command.title())))
-                            .child(self.button(
-                                SharedString::from(format!("record-{}", command.id())),
-                                display,
-                                self.shortcut_capture == Some(command),
-                                cx,
-                                move |app, window, _| {
-                                    app.shortcut_capture = Some(command);
-                                    window.focus(&app.focus);
-                                },
-                            ))
-                            .child(self.button(
-                                SharedString::from(format!("remove-{}", command.id())),
-                                self.tr("Remove"),
-                                false,
-                                cx,
-                                move |app, _, _| {
-                                    shortcuts::assign(&mut app.notebook.shortcuts, command, None);
-                                    app.shortcut_capture = None;
-                                },
-                            ))
+                            .py(px(2.))
+                            .child(div().flex_1().text_xs().child(command.title()))
+                            .child(
+                                self.button(
+                                    SharedString::from(format!("record-{}", command.id())),
+                                    display,
+                                    self.shortcut_capture == Some(command),
+                                    cx,
+                                    move |app, window, _| {
+                                        app.shortcut_capture = Some(command);
+                                        window.focus(&app.focus);
+                                    },
+                                )
+                                .text_xs()
+                                .bg(p.bar)
+                                .rounded(px(7.)),
+                            )
+                            .child(
+                                self.button(
+                                    SharedString::from(format!("remove-{}", command.id())),
+                                    "×",
+                                    false,
+                                    cx,
+                                    move |app, _, _| {
+                                        shortcuts::assign(
+                                            &mut app.notebook.shortcuts,
+                                            command,
+                                            None,
+                                        );
+                                        app.shortcut_capture = None;
+                                    },
+                                )
+                                .text_xs(),
+                            )
                     })),
+            )
+            .child(
+                p.card()
+                    .gap_1()
+                    .p_4()
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(format!("Calculator {}", env!("CARGO_PKG_VERSION"))),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py(px(2.))
+                                    .rounded(px(6.))
+                                    .bg(p.bar)
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child("Offline"),
+                            ),
+                    )
+                    .child(
+                        p.label("Fast, private, offline desktop calculator.")
+                            .text_xs(),
+                    ),
             )
     }
 
     pub fn help(&self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         column()
-            .gap_4()
-            .child(self.title("Help"))
+            .gap_3()
+            .child(
+                row().justify_between().child(self.title("Help")).child(
+                    self.button("close-help", "Back", false, cx, |app, window, cx| {
+                        app.open_panel(Panel::Help, window, cx)
+                    })
+                    .text_xs(),
+                ),
+            )
             .child(
                 p.card()
                     .p_4()
-                    .gap_3()
+                    .gap_2()
+                    .child(self.section_heading("TIPS & SYNTAX").pb_1())
                     .children(
                         [
                             ("1250 * 12", "Press Enter or = to calculate."),
                             ("ans + 20%", "Use ans for the previous result."),
-                            ("sqrt(144)", "A number next to a name or bracket multiplies"),
+                            (
+                                "sqrt(144)",
+                                "A number next to a name or bracket multiplies.",
+                            ),
                             ("round(1.234; 2)", "Use ; between function arguments."),
                             (
                                 "vat = 20",
@@ -244,262 +389,43 @@ impl Calc {
                         ]
                         .map(|(example, tip)| {
                             row()
-                                .gap_3()
+                                .gap_2()
                                 .flex_wrap()
-                                .child(div().w(px(175.)).text_color(p.accent).child(example))
-                                .child(p.label(self.tr(tip)))
+                                .child(
+                                    div()
+                                        .w(px(130.))
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.accent)
+                                        .child(example),
+                                )
+                                .child(p.label(tip).text_xs())
                         }),
-                    )
-                    .child(
-                        self.button(
-                            "open-guide",
-                            self.tr("User guide"),
-                            true,
-                            cx,
-                            |app, _, cx| {
-                                let file = if app.notebook.language == Language::Turkish {
-                                    "KULLANIM_KILAVUZU"
-                                } else {
-                                    "USER_GUIDE"
-                                };
-                                cx.open_url(&format!(
-                                    "https://github.com/ersinkoc/rustcalc/blob/main/docs/{file}.md"
-                                ));
-                            },
-                        )
-                        .self_start(),
                     ),
             )
             .child(
                 p.card()
                     .p_4()
                     .gap_2()
-                    .child(p.label(self.tr("Keyboard shortcuts")))
+                    .child(self.section_heading("KEYBOARD SHORTCUTS"))
                     .children(Command::ALL.into_iter().filter_map(|command| {
                         shortcuts::binding(&self.notebook.shortcuts, command).map(|key| {
                             row()
-                                .gap_3()
+                                .gap_2()
                                 .justify_between()
-                                .child(self.tr(command.title()))
-                                .child(p.label(shortcuts::display(key)))
+                                .text_xs()
+                                .child(command.title())
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py(px(1.))
+                                        .rounded(px(6.))
+                                        .bg(p.bar)
+                                        .text_color(p.muted)
+                                        .child(shortcuts::display(key)),
+                                )
                         })
                     })),
             )
-    }
-
-    fn update_modes(&self, cx: &mut Context<Self>) -> Div {
-        row().gap_2().flex_wrap().children(
-            [
-                (AutoUpdate::Off, "Off"),
-                (AutoUpdate::Notify, "Notify me"),
-                (AutoUpdate::Install, "Install automatically"),
-            ]
-            .map(|(mode, label)| {
-                self.button(
-                    label,
-                    self.tr(label),
-                    self.notebook.update_prompted && self.notebook.auto_update == mode,
-                    cx,
-                    move |app, window, cx| {
-                        app.notebook.update_prompted = true;
-                        app.notebook.auto_update = mode;
-                        app.save();
-                        app.auto_update(window, cx);
-                    },
-                )
-            }),
-        )
-    }
-
-    pub fn update_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.palette;
-        if self.isolated || self.panel == Panel::Updates {
-            return None;
-        }
-        if !self.notebook.update_prompted {
-            return Some(
-                column()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(p.line)
-                    .child(p.label(self.tr("Keep RustCalc up to date automatically?")))
-                    .child(self.update_modes(cx)),
-            );
-        }
-        let (message, action, restart) = match &self.update {
-            Update::Available(plan) => (
-                self.tr(format!("RustCalc update available: {}", plan.version)),
-                "Details",
-                false,
-            ),
-            Update::Installed => (
-                self.tr("Update installed. Restart RustCalc to use it."),
-                "Restart",
-                true,
-            ),
-            Update::RolledBack(version) => (
-                format!("{} · {version}", self.tr("Rollback ready")),
-                "Restart",
-                true,
-            ),
-            _ => return None,
-        };
-        Some(
-            row()
-                .gap_2()
-                .px_4()
-                .py_2()
-                .bg(p.selected)
-                .child(div().flex_1().child(message))
-                .child(self.button(
-                    "update-banner",
-                    self.tr(action),
-                    true,
-                    cx,
-                    move |app, window, cx| {
-                        if restart {
-                            app.restart(cx);
-                        } else {
-                            app.open_panel(Panel::Updates, window, cx);
-                        }
-                    },
-                )),
-        )
-    }
-
-    pub fn updates(&self, cx: &mut Context<Self>) -> Div {
-        let p = self.palette;
-        let status = match &self.update {
-            Update::Idle => None,
-            Update::Checking => Some(self.tr("Checking…")),
-            Update::Current => Some(self.tr("You are using the latest version.")),
-            Update::Available(plan) => {
-                Some(format!("{} → {}", env!("CARGO_PKG_VERSION"), plan.version))
-            }
-            Update::Installing => Some(self.tr("Downloading and verifying…")),
-            Update::Installed => Some(self.tr("Update installed. Restart RustCalc to use it.")),
-            Update::RolledBack(version) => {
-                Some(format!("{} · {version}", self.tr("Rollback ready")))
-            }
-            Update::Failed(error) => Some(self.tr(error)),
-        };
-        let can_check = matches!(
-            self.update,
-            Update::Idle | Update::Current | Update::Failed(_) | Update::Available(_)
-        );
-        let can_rollback = can_check
-            && updater::running_executable()
-                .is_ok_and(|exe| updater::previous_path(&exe).is_file());
-        column().gap_4().child(self.title("About & updates"))
-            .child(p.card().p_4().gap_3()
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(format!("RustCalc {}", env!("CARGO_PKG_VERSION"))))
-                .child(p.label(self.tr("Connects to GitHub only for update checks you request or enable. Your calculations are never sent.")))
-                .child(self.button("release-page", self.tr("Releases"), false, cx,
-                    |_, _, cx| cx.open_url(updater::RELEASES_URL)).self_start())
-                .child(p.label(self.tr("Automatic updates")))
-                .child(self.update_modes(cx))
-                .child(p.label(self.tr("Checks at most once a day while RustCalc is open. Updates are verified before installation and take effect after a restart."))))
-            .child(p.card().p_4().gap_3()
-                .when_some(status, |c, text| c.child(div().text_color(if matches!(self.update, Update::Failed(_)) { p.danger } else { p.accent }).child(text)))
-                .child(row().gap_2().flex_wrap()
-                    .when(can_check, |r| r.child(self.button("check-updates", self.tr("Check for updates"), true, cx, |app, window, cx| {
-                        app.update_job(Job::Check { automatic: false }, window, cx);
-                    })))
-                    .when_some(if let Update::Available(plan) = &self.update { Some(plan.clone()) } else { None },
-                        |r, plan| {
-                            let url = format!("{}/tag/{}", updater::RELEASES_URL, plan.tag);
-                            r.child(self.button("install-update", self.tr("Install update"), true, cx, move |app, window, cx| {
-                                app.update_job(Job::Install(plan.clone()), window, cx);
-                            })).child(self.button("release-notes", self.tr("Release notes"), false, cx, move |_, _, cx| cx.open_url(&url)))
-                        })
-                    .when(can_rollback, |r| r.child(self.button("rollback", self.tr("Restore previous version"), false, cx, |app, window, cx| {
-                        app.update_job(Job::Rollback, window, cx);
-                    })))
-                    .when(matches!(self.update, Update::Installed | Update::RolledBack(_)), |r| r.child(
-                        self.button("restart", self.tr("Restart"), true, cx, |app, _, cx| app.restart(cx))))))
-    }
-
-    pub fn auto_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = super::unix_now();
-        if self.isolated
-            || updater::PLATFORM_ASSET.is_none()
-            || !matches!(
-                self.update,
-                Update::Idle | Update::Current | Update::Failed(_)
-            )
-            || !updater::auto_check_due(
-                self.notebook.auto_update,
-                self.notebook.last_update_check,
-                now,
-            )
-        {
-            return;
-        }
-        self.notebook.last_update_check = now;
-        self.save();
-        self.update_job(Job::Check { automatic: true }, window, cx);
-    }
-
-    fn update_job(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
-        enum Outcome {
-            Checked(Option<Box<UpdatePlan>>, bool),
-            Installed,
-            RolledBack(String),
-        }
-        if matches!(
-            self.update,
-            Update::Checking | Update::Installing | Update::Installed | Update::RolledBack(_)
-        ) {
-            return;
-        }
-        self.update = if matches!(job, Job::Check { .. }) {
-            Update::Checking
-        } else {
-            Update::Installing
-        };
-        let task = cx.background_executor().spawn(async move {
-            match job {
-                Job::Check { automatic } => {
-                    updater::check().map(|plan| Outcome::Checked(plan.map(Box::new), automatic))
-                }
-                Job::Install(plan) => updater::install(&plan).map(|()| Outcome::Installed),
-                Job::Rollback => updater::rollback().map(Outcome::RolledBack),
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let outcome = task.await;
-            let _ = this.update_in(cx, |app, window, cx| {
-                app.update = match outcome {
-                    Ok(Outcome::Checked(_, true))
-                        if app.notebook.auto_update == AutoUpdate::Off =>
-                    {
-                        Update::Idle
-                    }
-                    Ok(Outcome::Checked(Some(plan), automatic)) => {
-                        app.update = Update::Current;
-                        if automatic && app.notebook.auto_update == AutoUpdate::Install {
-                            app.update_job(Job::Install(plan), window, cx);
-                            cx.notify();
-                            return;
-                        }
-                        Update::Available(plan)
-                    }
-                    Ok(Outcome::Checked(None, _)) => Update::Current,
-                    Ok(Outcome::Installed) => Update::Installed,
-                    Ok(Outcome::RolledBack(version)) => Update::RolledBack(version),
-                    Err(error) => Update::Failed(error),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn restart(&mut self, cx: &mut App) {
-        self.save();
-        crate::RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
-        cx.quit();
     }
 }

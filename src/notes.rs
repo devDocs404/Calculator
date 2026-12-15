@@ -81,7 +81,7 @@ pub fn evaluate(text: &str, book: &Notebook, rates: &Rates) -> Vec<Line> {
                     } else if !looks_like_math(input) {
                         return Line::Note;
                     }
-                    return Line::Error(book.language.text(message));
+                    return Line::Error(message);
                 }
             };
             if let Some((name, _)) = assignment {
@@ -93,7 +93,7 @@ pub fn evaluate(text: &str, book: &Notebook, rates: &Rates) -> Vec<Line> {
             if money && style.decimals.is_none() && value.number.abs() >= Decimal::new(1, 2) {
                 style.decimals = Some(2);
             }
-            let number = style.show(&value.text(), book.language);
+            let number = style.show(&value.text());
             let marker = if value.approximate { "≈ " } else { "" };
             Line::Result(format!("{marker}{number}{suffix}"))
         })

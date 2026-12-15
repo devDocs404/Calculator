@@ -14,11 +14,11 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($Tag -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid stable release tag.' }
 if ($ExpectedCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid expected commit.' }
-$repo = 'ersinkoc/rustcalc'
+$repo = 'devDocs404/Calculator'
 $version = $Tag.Substring(1)
 $Directory = [IO.Path]::GetFullPath($Directory)
 . (Join-Path $PSScriptRoot 'release-assets.ps1')
-$names = @(Get-RustCalcReleaseAssets $version)
+$names = @(Get-CalculatorReleaseAssets $version)
 $hashes = @{}
 foreach ($name in $names) {
     $path = Join-Path $Directory $name
@@ -40,7 +40,7 @@ if ($LASTEXITCODE -ne 0 -or $tagObject.object.type -cne 'commit' -or $tagObject.
 
 $view = gh release view $Tag --repo $repo --json apiUrl,isDraft 2>$null
 if ($LASTEXITCODE -ne 0) {
-    $createArgs = @('release', 'create', $Tag, '--repo', $repo, '--verify-tag', '--draft', '--title', "RustCalc $Tag")
+    $createArgs = @('release', 'create', $Tag, '--repo', $repo, '--verify-tag', '--draft', '--title', "Calculator $Tag")
     if ($NotesFile) { $createArgs += @('--notes-file', [IO.Path]::GetFullPath($NotesFile)) }
     else { $createArgs += '--generate-notes' }
     & gh @createArgs

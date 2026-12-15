@@ -1,10 +1,10 @@
 //! What the history panel's **Export CSV** button saves
 //! (`src/ui/calculator.rs`, `HistoryFile::Csv` => `Notebook::export_csv`).
 //! Release 0.9.0 renamed "Export as text" to "Export CSV", kept the `.csv`
-//! filter and the `rustcalc-history.csv` name, but went on writing the human
+//! filter and the `Calculator-history.csv` name, but went on writing the human
 //! readable text, so every saved `.csv` was one undelimited column — a red run
 //! recorded the shipped payload as `"2+3 = 5 [DEG]\n…"`.
-use rustcalc::{
+use calculator::{
     engine::Angle,
     model::{Entry, Notebook},
 };

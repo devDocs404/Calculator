@@ -1,9 +1,9 @@
-use rust_decimal::Decimal;
-use rustcalc::{
+use calculator::{
     engine::{self, Angle, Context},
     model::Notebook,
     units,
 };
+use rust_decimal::Decimal;
 use std::str::FromStr;
 
 fn result(s: &str) -> String {
@@ -346,27 +346,6 @@ fn converter_rejects_invalid_selections_and_overflow() {
     assert!(units::convert(Decimal::ONE, 0, 999, 0).is_err());
     assert!(units::convert(Decimal::MAX, 0, 1, 0).is_err());
 }
-#[test]
-fn programmer_parses_full_u64_without_float_precision_loss() {
-    for (s, base, n) in [
-        ("FFFFFFFFFFFFFFFF", 16, u64::MAX),
-        ("18446744073709551615", 10, u64::MAX),
-        ("0xFF", 16, 255),
-        ("0b1111_0000", 2, 240),
-        ("377", 8, 255),
-    ] {
-        assert_eq!(engine::parse_integer(s, base).unwrap(), n);
-    }
-    for (s, base) in [
-        ("18446744073709551616", 10),
-        ("2", 2),
-        ("-1", 10),
-        ("FF", 10),
-        ("1", 3),
-    ] {
-        assert!(engine::parse_integer(s, base).is_err());
-    }
-}
 
 #[test]
 fn arithmetic_rejects_underflow_instead_of_returning_a_false_zero() {
@@ -395,7 +374,7 @@ fn with(vars: &[(&str, &str)], expression: &str) -> Result<String, String> {
     engine::evaluate_with(
         expression,
         Context {
-            today: Some(rustcalc::dates::from_ymd(2026, 10, 21).unwrap()),
+            today: Some(calculator::dates::from_ymd(2026, 10, 21).unwrap()),
             ..Default::default()
         },
         &variables,
@@ -603,11 +582,7 @@ fn percent_follows_everyday_calculator_rules() {
 fn documented_examples_match_the_engine() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut checked = 0;
-    for document in [
-        "README.md",
-        "docs/USER_GUIDE.md",
-        "docs/KULLANIM_KILAVUZU.md",
-    ] {
+    for document in ["README.md", "docs/USER_GUIDE.md"] {
         let text = std::fs::read_to_string(root.join(document)).unwrap();
         // Rows run in order, so a `name = value` row defines it for later rows.
         let mut notebook = Notebook::default();
@@ -625,13 +600,13 @@ fn documented_examples_match_the_engine() {
             if expected.parse::<f64>().is_err() {
                 continue;
             }
-            let value = if rustcalc::model::assignment(&expression).is_some() {
+            let value = if calculator::model::assignment(&expression).is_some() {
                 notebook.calculate(&expression)
             } else {
                 engine::evaluate_with(
                     &expression,
                     Context {
-                        today: rustcalc::dates::from_ymd(2026, 10, 21),
+                        today: calculator::dates::from_ymd(2026, 10, 21),
                         ..Default::default()
                     },
                     &notebook.engine_variables(),
@@ -702,7 +677,7 @@ fn audited_function_edge_cases() {
 
 #[test]
 fn variables_are_assigned_used_and_saved() {
-    use rustcalc::model::{assignment, check_variable_name};
+    use calculator::model::{assignment, check_variable_name};
     assert_eq!(assignment("vat = 20"), Some(("vat", " 20")));
     assert_eq!(assignment("a == 1"), None, "a comparison");
     assert_eq!(assignment("a <= 1"), None);
@@ -809,7 +784,7 @@ fn simple_fractions_are_recognised() {
 
 #[test]
 fn missing_closing_brackets_are_added_at_the_end() {
-    use rustcalc::model::complete_brackets;
+    use calculator::model::complete_brackets;
     assert_eq!(complete_brackets("sqrt(16"), "sqrt(16)");
     assert_eq!(complete_brackets("(2+3)*(4 "), "(2+3)*(4)");
     assert_eq!(complete_brackets("max(1; (2"), "max(1; (2))");
