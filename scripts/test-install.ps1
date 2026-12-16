@@ -28,7 +28,7 @@ try {
     & (Join-Path $PSScriptRoot 'package.ps1') -Binary $Binary -OutputDirectory $fixture -SkipSetup
     $versionLine = (& $Binary --version | Out-String).Trim()
     Assert-True ($versionLine -match '^calculator [0-9]+\.[0-9]+\.[0-9]+$') 'packaged executable reports a valid version'
-    $version = $versionLine.Substring(9)
+    $version = ($versionLine -replace '^calculator\s+', '')
     $installDir = Join-Path $testRoot "space and 'quote `$ dollar"
     $installer = Join-Path $repoRoot 'install.ps1'
     & $installer -Version $version -FromDirectory $fixture -InstallDir $installDir -NoPath -NoShortcut
@@ -53,7 +53,7 @@ try {
     $helper = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Merge-CalculatorPath' }, $true)
     Invoke-Expression $helper.Extent.Text
     Assert-True ((Merge-CalculatorPath 'C:\Tools\CalculatorExtra;C:\Other' 'C:\Tools\Calculator') -ceq 'C:\Tools\CalculatorExtra;C:\Other;C:\Tools\Calculator') 'PATH comparison handles prefix-colliding directories'
-    Assert-True ((Merge-CalculatorPath 'C:\TOOLS\RUSTCALC\;C:\Other' 'C:\Tools\Calculator') -ceq 'C:\TOOLS\RUSTCALC\;C:\Other') 'PATH comparison is idempotent across case and trailing slash'
+    Assert-True ((Merge-CalculatorPath 'C:\TOOLS\CALCULATOR\;C:\Other' 'C:\Tools\Calculator') -ceq 'C:\TOOLS\CALCULATOR\;C:\Other') 'PATH comparison is idempotent across case and trailing slash'
 
     $before = (Get-FileHash -LiteralPath $installed).Hash
     $fixtureBinary = @(Get-ChildItem -LiteralPath $fixture -Filter 'calculator-windows-*.exe')[0].FullName

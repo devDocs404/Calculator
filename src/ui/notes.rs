@@ -224,13 +224,7 @@ impl Calc {
         let results = notes::evaluate(text, &self.notebook, &self.notes.rates);
         let cursor = self.notes.input.read(cx).cursor_position().line as usize;
         let line = line_height(&self.notebook);
-        let mono = if cfg!(windows) {
-            "Consolas"
-        } else if cfg!(target_os = "macos") {
-            "Menlo"
-        } else {
-            "monospace"
-        };
+        let mono = suite_tokens::font::MONO;
         let gutter = column()
             .w(rems(2.5))
             .pr_2()

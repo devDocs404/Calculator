@@ -1,4 +1,5 @@
-use gpui::{Div, Rgba, Svg, div, prelude::*, px, rgb, svg};
+use gpui::{Div, Rgba, Svg, div, prelude::*, px, rgb, rgba, svg};
+use suite_tokens::{App as SuiteApp, Mode as SuiteMode, palette as suite_palette};
 
 pub(super) trait AlignStart: gpui::Styled + Sized {
     fn self_start(mut self) -> Self {
@@ -19,7 +20,7 @@ pub(super) fn icon(path: &'static str, color: Rgba) -> Svg {
 pub(super) fn icon_bytes(path: &str) -> Option<&'static [u8]> {
     macro_rules! outline {
         ($content:literal) => {
-            concat!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#, $content, "</svg>").as_bytes()
+            concat!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">"#, $content, "</svg>").as_bytes()
         };
     }
     Some(match path {
@@ -85,7 +86,7 @@ pub(super) struct Palette {
 }
 
 impl Palette {
-    pub fn resolve(light: bool, high_contrast: bool, accent_rgb: (u8, u8, u8)) -> Self {
+    pub fn resolve(light: bool, high_contrast: bool, _accent_rgb: (u8, u8, u8)) -> Self {
         if high_contrast {
             return Self {
                 bg: rgb(0x000000),
@@ -117,92 +118,69 @@ impl Palette {
             };
         }
 
-        let (h, s, l) = rgb_to_hsl(accent_rgb);
-        // Very desaturated grays keep low saturation, otherwise boost so
-        // system accents remain crisp and vibrant across light and dark surfaces.
-        let s_accent = if s < 0.08 { s } else { s.max(0.65) };
+        let mode = if light {
+            SuiteMode::Light
+        } else {
+            SuiteMode::Dark
+        };
+        let p = suite_palette(SuiteApp::Calculator, mode);
+        let shift_target = if light { p.text } else { 0xFFFFFF };
 
         if light {
-            let fill_l = l.clamp(0.42, 0.50);
-            let fill_rgb = hsl_to_rgb(h, s_accent, fill_l);
-            let fill_hover_rgb = hsl_to_rgb(h, s_accent, (fill_l - 0.06).max(0.30));
-            let fill_active_rgb = hsl_to_rgb(h, s_accent, (fill_l - 0.12).max(0.24));
-            let strong_l = (fill_l - 0.03).max(0.36);
-            let strong_rgb = hsl_to_rgb(h, (s_accent + 0.08).min(1.0), strong_l);
-            let strong_hover_rgb =
-                hsl_to_rgb(h, (s_accent + 0.08).min(1.0), (strong_l - 0.06).max(0.28));
-            let accent_rgb_ui = hsl_to_rgb(h, s_accent, l.clamp(0.32, 0.44));
-            let bg_rgb = blend((0xf3, 0xf4, 0xf8), accent_rgb_ui, 0.02);
-            let bar_rgb = blend((0xe7, 0xea, 0xf1), accent_rgb_ui, 0.03);
-            let selected_rgb = blend((0xff, 0xff, 0xff), fill_rgb, 0.16);
-
             Self {
-                bg: pack_rgb(bg_rgb),
-                bar: pack_rgb(bar_rgb),
-                panel: rgb(0xffffff),
-                key_num: rgb(0xffffff),
-                key_num_hover: rgb(0xeef1f7),
-                key_num_active: rgb(0xdbe1ec),
-                key_util: rgb(0xdde2eb),
-                key_util_hover: rgb(0xcfd6e3),
-                key_util_active: rgb(0xbcc6d6),
-                key_op: rgb(0xe8ecf3),
-                key_hover: rgb(0xdbe1ec),
-                key_active: rgb(0xcbd3e2),
-                line: rgb(0xd5dce6),
-                text: rgb(0x111318),
-                muted: rgb(0x5c6575),
-                accent: pack_rgb(accent_rgb_ui),
-                accent_fill: pack_rgb(fill_rgb),
-                accent_hover: pack_rgb(fill_hover_rgb),
-                accent_active: pack_rgb(fill_active_rgb),
-                accent_strong: pack_rgb(strong_rgb),
-                accent_strong_hover: pack_rgb(strong_hover_rgb),
-                accent_text: contrast_text(fill_rgb),
-                selected: pack_rgb(selected_rgb),
-                danger: rgb(0xc42b3e),
+                bg: rgb(p.bg),
+                bar: rgb(p.surface),
+                panel: rgb(p.surface),
+                key_num: rgb(p.surface),
+                key_num_hover: rgb(p.surface_2),
+                key_num_active: rgb(p.surface_3),
+                key_util: rgb(p.surface_2),
+                key_util_hover: rgb(p.surface_3),
+                key_util_active: rgb(p.border_strong),
+                key_op: rgb(p.surface_2),
+                key_hover: rgb(p.surface_3),
+                key_active: rgb(p.border_strong),
+                line: rgb(p.border),
+                text: rgb(p.text),
+                muted: rgb(p.text_2),
+                accent: rgb(p.accent_text),
+                accent_fill: rgb(p.accent_fill),
+                accent_hover: blend_u32(p.accent_fill, shift_target, 0.12),
+                accent_active: blend_u32(p.accent_fill, shift_target, 0.22),
+                accent_strong: rgb(p.signal),
+                accent_strong_hover: blend_u32(p.signal, shift_target, 0.12),
+                accent_text: rgb(p.on_accent),
+                selected: rgba(p.accent_soft_rgba),
+                danger: rgb(p.error),
                 light: true,
                 high_contrast: false,
             }
         } else {
-            let fill_l = l.clamp(0.42, 0.52);
-            let fill_rgb = hsl_to_rgb(h, s_accent, fill_l);
-            let fill_hover_rgb = hsl_to_rgb(h, s_accent, (fill_l + 0.08).min(0.66));
-            let fill_active_rgb = hsl_to_rgb(h, s_accent, (fill_l + 0.16).min(0.76));
-            let strong_l = (fill_l + 0.04).min(0.55);
-            let strong_rgb = hsl_to_rgb(h, (s_accent + 0.08).min(1.0), strong_l);
-            let strong_hover_rgb =
-                hsl_to_rgb(h, (s_accent + 0.08).min(1.0), (strong_l + 0.08).min(0.68));
-            let accent_rgb_ui = hsl_to_rgb(h, s_accent, l.clamp(0.64, 0.78));
-            let bg_rgb = blend((0x0e, 0x10, 0x14), fill_rgb, 0.03);
-            let bar_rgb = blend((0x16, 0x19, 0x20), fill_rgb, 0.04);
-            let selected_rgb = blend((0x1e, 0x22, 0x2b), fill_rgb, 0.24);
-
             Self {
-                bg: pack_rgb(bg_rgb),
-                bar: pack_rgb(bar_rgb),
-                panel: rgb(0x181b22),
-                key_num: rgb(0x2c2f38),
-                key_num_hover: rgb(0x3d414d),
-                key_num_active: rgb(0x525766),
-                key_util: rgb(0x464a56),
-                key_util_hover: rgb(0x575c6b),
-                key_util_active: rgb(0x6d7284),
-                key_op: rgb(0x1e212a),
-                key_hover: rgb(0x2c303c),
-                key_active: rgb(0x3f4556),
-                line: rgb(0x2a2e39),
-                text: rgb(0xffffff),
-                muted: rgb(0x9aa3b2),
-                accent: pack_rgb(accent_rgb_ui),
-                accent_fill: pack_rgb(fill_rgb),
-                accent_hover: pack_rgb(fill_hover_rgb),
-                accent_active: pack_rgb(fill_active_rgb),
-                accent_strong: pack_rgb(strong_rgb),
-                accent_strong_hover: pack_rgb(strong_hover_rgb),
-                accent_text: contrast_text(fill_rgb),
-                selected: pack_rgb(selected_rgb),
-                danger: rgb(0xff6b7a),
+                bg: rgb(p.bg),
+                bar: rgb(p.surface),
+                panel: rgb(p.surface),
+                key_num: rgb(p.surface_2),
+                key_num_hover: rgb(p.surface_3),
+                key_num_active: rgb(p.border_strong),
+                key_util: rgb(p.surface_3),
+                key_util_hover: rgb(p.border_strong),
+                key_util_active: rgb(p.border_strong),
+                key_op: rgb(p.surface),
+                key_hover: rgb(p.surface_2),
+                key_active: rgb(p.surface_3),
+                line: rgb(p.border),
+                text: rgb(p.text),
+                muted: rgb(p.text_2),
+                accent: rgb(p.accent_text),
+                accent_fill: rgb(p.accent_fill),
+                accent_hover: blend_u32(p.accent_fill, shift_target, 0.12),
+                accent_active: blend_u32(p.accent_fill, shift_target, 0.22),
+                accent_strong: rgb(p.signal),
+                accent_strong_hover: blend_u32(p.signal, shift_target, 0.12),
+                accent_text: rgb(p.on_accent),
+                selected: rgba(p.accent_soft_rgba),
+                danger: rgb(p.error),
                 light: false,
                 high_contrast: false,
             }
@@ -226,98 +204,23 @@ pub(super) fn pack_rgb((r, g, b): (u8, u8, u8)) -> Rgba {
     rgb(((r as u32) << 16) | ((g as u32) << 8) | (b as u32))
 }
 
-fn blend(base: (u8, u8, u8), tint: (u8, u8, u8), amount: f32) -> (u8, u8, u8) {
-    let mix = |a: u8, b: u8| -> u8 {
-        ((a as f32) * (1.0 - amount) + (b as f32) * amount)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
+fn unpack_rgb(c: u32) -> (u8, u8, u8) {
     (
-        mix(base.0, tint.0),
-        mix(base.1, tint.1),
-        mix(base.2, tint.2),
+        ((c >> 16) & 0xFF) as u8,
+        ((c >> 8) & 0xFF) as u8,
+        (c & 0xFF) as u8,
     )
 }
 
-fn relative_luminance((r, g, b): (u8, u8, u8)) -> f32 {
-    let channel = |v: u8| -> f32 {
-        let s = v as f32 / 255.0;
-        if s <= 0.04045 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
+fn blend_u32(base: u32, target: u32, amount: f32) -> Rgba {
+    let a = unpack_rgb(base);
+    let b = unpack_rgb(target);
+    let mix = |x: u8, y: u8| -> u8 {
+        ((x as f32) * (1.0 - amount) + (y as f32) * amount)
+            .round()
+            .clamp(0.0, 255.0) as u8
     };
-    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-}
-
-fn contrast_text(bg: (u8, u8, u8)) -> Rgba {
-    let lum = relative_luminance(bg);
-    let white_ratio = 1.05 / (lum + 0.05);
-    let dark_lum = relative_luminance((0x0e, 0x11, 0x16));
-    let dark_ratio = (lum + 0.05) / (dark_lum + 0.05);
-    if white_ratio >= dark_ratio {
-        rgb(0xffffff)
-    } else {
-        rgb(0x0e1116)
-    }
-}
-
-fn rgb_to_hsl((r, g, b): (u8, u8, u8)) -> (f32, f32, f32) {
-    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let l = (max + min) * 0.5;
-    if (max - min).abs() < 1e-6 {
-        return (0.0, 0.0, l);
-    }
-    let d = max - min;
-    let s = if l > 0.5 {
-        d / (2.0 - max - min)
-    } else {
-        d / (max + min)
-    };
-    let mut h = if (max - r).abs() < 1e-6 {
-        (g - b) / d + if g < b { 6.0 } else { 0.0 }
-    } else if (max - g).abs() < 1e-6 {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    h /= 6.0;
-    (h, s, l)
-}
-
-fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
-    if s <= 1e-6 {
-        let v = (l * 255.0).round().clamp(0.0, 255.0) as u8;
-        return (v, v, v);
-    }
-    let q = if l < 0.5 {
-        l * (1.0 + s)
-    } else {
-        l + s - l * s
-    };
-    let p = 2.0 * l - q;
-    let hue = |mut t: f32| -> u8 {
-        if t < 0.0 {
-            t += 1.0;
-        }
-        if t > 1.0 {
-            t -= 1.0;
-        }
-        let c = if t < 1.0 / 6.0 {
-            p + (q - p) * 6.0 * t
-        } else if t < 0.5 {
-            q
-        } else if t < 2.0 / 3.0 {
-            p + (q - p) * (2.0 / 3.0 - t) * 6.0
-        } else {
-            p
-        };
-        (c * 255.0).round().clamp(0.0, 255.0) as u8
-    };
-    (hue(h + 1.0 / 3.0), hue(h), hue(h - 1.0 / 3.0))
+    pack_rgb((mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2)))
 }
 
 pub(super) fn row() -> Div {
@@ -334,27 +237,29 @@ mod tests {
 
     #[test]
     fn palettes_adapt_to_mode_and_keep_accent_text_contrasted() {
+        let dark_tokens = suite_palette(SuiteApp::Calculator, SuiteMode::Dark);
         let dark = Palette::resolve(false, false, (0x00, 0x78, 0xd4));
         assert!(!dark.light);
         assert!(!dark.high_contrast);
-        assert_eq!(dark.accent_text, rgb(0xffffff));
+        assert_eq!(dark.bg, rgb(dark_tokens.bg));
+        assert_eq!(dark.accent_fill, rgb(dark_tokens.accent_fill));
+        assert_eq!(dark.accent_strong, rgb(dark_tokens.signal));
+        assert_eq!(dark.accent_text, rgb(dark_tokens.on_accent));
+        assert_ne!(dark.accent_fill, dark.key_num);
+        assert_ne!(dark.accent_fill, dark.key_util);
+        assert_ne!(dark.key_num, dark.key_util);
 
-        let bright_amber = Palette::resolve(false, false, (0xff, 0xd5, 0x00));
-        assert_eq!(bright_amber.accent_text, rgb(0x0e1116));
-
+        let light_tokens = suite_palette(SuiteApp::Calculator, SuiteMode::Light);
         let light = Palette::resolve(true, false, (0x00, 0x78, 0xd4));
         assert!(light.light);
-        assert_eq!(light.accent_text, rgb(0xffffff));
+        assert_eq!(light.bg, rgb(light_tokens.bg));
+        assert_eq!(light.accent_strong, rgb(light_tokens.signal));
+        assert_eq!(light.accent_text, rgb(light_tokens.on_accent));
 
         let hc = Palette::resolve(true, true, (0x00, 0x78, 0xd4));
         assert!(hc.high_contrast);
         assert_eq!(hc.bg, rgb(0x000000));
         assert_eq!(hc.accent, rgb(0xffff00));
         assert_eq!(hc.accent_text, rgb(0x000000));
-
-        let orange = Palette::resolve(false, false, (0xff, 0x95, 0x00));
-        assert_ne!(orange.accent_fill, orange.key_num);
-        assert_ne!(orange.accent_fill, orange.key_util);
-        assert_ne!(orange.key_num, orange.key_util);
     }
 }

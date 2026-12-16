@@ -142,6 +142,12 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     let startup = outcome.clone();
     Application::new().with_assets(Assets).run(move |cx| {
         gpui_component::init(cx);
+        let _ = cx.text_system().add_fonts(vec![
+            std::borrow::Cow::Borrowed(include_bytes!("../../vendor/suite-tokens/fonts/Geist.ttf")),
+            std::borrow::Cow::Borrowed(include_bytes!(
+                "../../vendor/suite-tokens/fonts/GeistMono.ttf"
+            )),
+        ]);
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -643,7 +649,20 @@ impl Calc {
                                 .px(px(if show_labels { 8. } else { 6. }))
                                 .border_0()
                                 .rounded(px(7.))
+                                .relative()
                                 .bg(if active { p.selected } else { p.bar })
+                                .when(active, |b| {
+                                    b.child(
+                                        div()
+                                            .absolute()
+                                            .bottom_0()
+                                            .left(px(suite_tokens::ink_tab::INSET))
+                                            .right(px(suite_tokens::ink_tab::INSET))
+                                            .h(px(suite_tokens::ink_tab::THICKNESS))
+                                            .rounded(px(suite_tokens::ink_tab::RADIUS))
+                                            .bg(p.accent_fill),
+                                    )
+                                })
                                 .when(!show_labels, |b| {
                                     b.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
                                 })
@@ -813,6 +832,8 @@ impl Calc {
     pub fn update_palette(&mut self, window: &mut Window, cx: &mut App) {
         self.palette = self.palette_for(window);
         let theme = Theme::global_mut(cx);
+        theme.font_family = suite_tokens::font::SANS.into();
+        theme.mono_font_family = suite_tokens::font::MONO.into();
         theme.colors.foreground = self.palette.text.into();
         theme.colors.muted_foreground = self.palette.muted.into();
         theme.colors.caret = self.palette.accent.into();
