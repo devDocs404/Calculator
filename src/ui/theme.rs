@@ -1,4 +1,5 @@
 use gpui::{Div, Rgba, Svg, div, prelude::*, px, rgb, rgba, svg};
+use suite_theme::shared::Shared;
 use suite_tokens::{App as SuiteApp, Mode as SuiteMode, palette as suite_palette};
 
 pub(super) trait AlignStart: gpui::Styled + Sized {
@@ -86,7 +87,12 @@ pub(super) struct Palette {
 }
 
 impl Palette {
-    pub fn resolve(light: bool, high_contrast: bool, _accent_rgb: (u8, u8, u8)) -> Self {
+    pub fn resolve(
+        light: bool,
+        high_contrast: bool,
+        _accent_rgb: (u8, u8, u8),
+        suite: Option<&Shared>,
+    ) -> Self {
         if high_contrast {
             return Self {
                 bg: rgb(0x000000),
@@ -123,7 +129,10 @@ impl Palette {
         } else {
             SuiteMode::Dark
         };
-        let p = suite_palette(SuiteApp::Calculator, mode);
+        let p = match suite {
+            Some(file) => file.palette(SuiteApp::Calculator, mode),
+            None => suite_palette(SuiteApp::Calculator, mode),
+        };
         let shift_target = if light { p.text } else { 0xFFFFFF };
 
         if light {
@@ -238,7 +247,7 @@ mod tests {
     #[test]
     fn palettes_adapt_to_mode_and_keep_accent_text_contrasted() {
         let dark_tokens = suite_palette(SuiteApp::Calculator, SuiteMode::Dark);
-        let dark = Palette::resolve(false, false, (0x00, 0x78, 0xd4));
+        let dark = Palette::resolve(false, false, (0x00, 0x78, 0xd4), None);
         assert!(!dark.light);
         assert!(!dark.high_contrast);
         assert_eq!(dark.bg, rgb(dark_tokens.bg));
@@ -250,13 +259,13 @@ mod tests {
         assert_ne!(dark.key_num, dark.key_util);
 
         let light_tokens = suite_palette(SuiteApp::Calculator, SuiteMode::Light);
-        let light = Palette::resolve(true, false, (0x00, 0x78, 0xd4));
+        let light = Palette::resolve(true, false, (0x00, 0x78, 0xd4), None);
         assert!(light.light);
         assert_eq!(light.bg, rgb(light_tokens.bg));
         assert_eq!(light.accent_strong, rgb(light_tokens.signal));
         assert_eq!(light.accent_text, rgb(light_tokens.on_accent));
 
-        let hc = Palette::resolve(true, true, (0x00, 0x78, 0xd4));
+        let hc = Palette::resolve(true, true, (0x00, 0x78, 0xd4), None);
         assert!(hc.high_contrast);
         assert_eq!(hc.bg, rgb(0x000000));
         assert_eq!(hc.accent, rgb(0xffff00));

@@ -162,6 +162,8 @@ pub struct Notebook {
     pub numbers: crate::numfmt::NumberStyle,
     /// Follow the operating system's light or dark setting instead of `light`.
     pub follow_system_theme: bool,
+    /// Colors from the suite's shared theme file, if there is one.
+    pub use_suite_theme: bool,
     /// White and yellow on black with strong outlines, chosen in Settings.
     pub high_contrast: bool,
     /// Accent color preference (Windows system accent by default).
@@ -198,6 +200,7 @@ impl Default for Notebook {
             formula_selected: None,
             numbers: crate::numfmt::NumberStyle::default(),
             follow_system_theme: true,
+            use_suite_theme: true,
             high_contrast: false,
             accent: AccentChoice::default(),
             compact_mode: false,

@@ -7,6 +7,7 @@ use gpui_component::{
     tooltip::Tooltip,
 };
 use std::{path::PathBuf, time::Duration};
+use suite_theme::shared;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Page {
@@ -86,6 +87,9 @@ pub(super) struct Calc {
     pub page: Page,
     pub panel: Panel,
     pub palette: Palette,
+    /// The suite's shared theme file and its stamp when it was read.
+    suite: Option<shared::Shared>,
+    suite_stamp: Option<(std::time::SystemTime, u64)>,
     pub focus: FocusHandle,
     pub expression: Entity<InputState>,
     pub search: Entity<InputState>,
@@ -289,7 +293,9 @@ impl Calc {
             } else {
                 Panel::Workspace
             },
-            palette: Palette::resolve(false, false, (0x00, 0x78, 0xd4)),
+            palette: Palette::resolve(false, false, (0x00, 0x78, 0xd4), None),
+            suite: None,
+            suite_stamp: None,
             formula_inputs: Vec::new(),
             formula_values: Default::default(),
             draft_form: None,
@@ -316,8 +322,17 @@ impl Calc {
             app.formula_id = formulas::builtins()[0].id.clone();
         }
         app.reset_formula_inputs(window, cx);
+        app.sync_suite_theme();
         app.update_palette(window, cx);
         app.focus_page(window, cx);
+        // The shared theme file may have been edited while another window had the focus.
+        cx.observe_window_activation(window, |app, window, cx| {
+            if window.is_window_active() && app.sync_suite_theme() {
+                app.update_palette(window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_appearance(window, |app, window, cx| {
             app.update_palette(window, cx);
             cx.notify();
@@ -804,7 +819,24 @@ impl Calc {
             .rgb()
             .or_else(super::system_accent_rgb)
             .unwrap_or((0x00, 0x78, 0xd4));
-        Palette::resolve(light, high, accent)
+        Palette::resolve(light, high, accent, self.suite.as_ref())
+    }
+
+    /// Reads the suite's theme file again if it, or the setting, changed.
+    pub fn sync_suite_theme(&mut self) -> bool {
+        let stamp = if self.notebook.use_suite_theme {
+            shared::stamp()
+        } else {
+            None
+        };
+        if stamp == self.suite_stamp {
+            return false;
+        }
+        self.suite_stamp = stamp;
+        self.suite = stamp
+            .and_then(|_| shared::load(suite_tokens::App::Calculator))
+            .map(|(file, _)| file);
+        true
     }
 
     fn apply_chrome(&mut self, window: &Window) {

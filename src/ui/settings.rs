@@ -71,6 +71,23 @@ impl Calc {
                                     }),
                             ),
                     )
+                    .child(
+                        row().child(
+                            self.button(
+                                "setting-suite-theme",
+                                "Use suite theme",
+                                self.notebook.use_suite_theme,
+                                cx,
+                                |app, window, cx| {
+                                    app.notebook.use_suite_theme = !app.notebook.use_suite_theme;
+                                    app.sync_suite_theme();
+                                    app.update_palette(window, cx);
+                                    app.save();
+                                },
+                            )
+                            .text_xs(),
+                        ),
+                    )
                     .child(self.section_heading("ACCENT COLOR"))
                     .child(
                         row()
